@@ -2,75 +2,115 @@
 
 Single-player browser survival prototype. Downtown Memphis, grid down. Third-person, desktop and mobile, one HTML file (Three.js r128).
 
+Play: https://autoxstrades.github.io/blackout/
+
 ## Core survival loop
 
-1. **Scavenge by day.** Move block by block through downtown. Pick up canned food, bottled water, first aid, and batteries. Find a working flashlight early — you start with a dead one.
+1. **Scavenge by day.** Start on the Beale Street pedestrian mall. Pick up canned food, bottled water, med packs, batteries, and weapons. Find the working flashlight on Beale first.
 2. **Manage the body.** Hunger, thirst, and stamina drain as time passes and as you sprint. Eat, drink, and use meds from the inventory (E / USE when nothing is nearby and a stat is low).
-3. **Survive the night.** From 20:00 to 06:00 the streets go dark. Streetlights are dead, windows are dark, and the flashlight is the only real light. Looters and stray dogs come out, and there are more of them each night.
-4. **Follow the story.** Key finds — a working radio, a city map, a med kit stash — unlock NPCs and move the objective toward the signal at the Pyramid.
-5. **Last seven days.** Survive until the morning of Day 8, when relief boats reach the river landing.
+3. **Enter buildings.** Marked doorways on real downtown buildings fade into hand-built interiors. Early rooms are quiet scavenging. Later rooms are guarded. The last is a gang fight.
+4. **Survive the night.** From 20:00 to 06:00 the streets go near-black. Looters and stray dogs come out, and there are more of them each night. The flashlight helps you see and also draws attention.
+5. **Follow the story.** A working radio, a guarded med stash, and a ring of keys each unlock the next interior and bring someone out to talk.
+6. **Reach the river, or last seven days.** Clear the gang at Old Dominick's Distillery and board the relief boats, or survive until the morning of Day 8.
 
 ## Survival stats
 
 | Stat | Behavior |
 |---|---|
-| Health | Drops when hunger or thirst is empty, or when a threat hits you. First aid restores it. At 0, you lose. |
+| Health | Drops when hunger or thirst is empty, or when a threat hits you. Med packs restore it. At 0, you lose. |
 | Hunger | Drains slowly over game hours. Empty hunger damages health. |
 | Thirst | Drains faster than hunger. Empty thirst damages health faster. |
 | Stamina | Drains while sprinting, regenerates when not sprinting. No sprint at 0. |
-| Flashlight battery | Drains while the light is on (about 4 real minutes per full charge). Batteries restore it. |
+| Flashlight battery | Drains while the light is on. Batteries restore it. |
+
+Inventory tracks food, water, meds, batteries, weapons, and pistol ammo.
 
 ## Day-night cycle
 
-- Time is compressed: `REAL_SECONDS_PER_GAME_HOUR = 1200` (about 20 real minutes per in-game hour). One full day is about 8 real hours, so a 7-day run is long by design; **T** cycles a debug time scale (x1, x30, x120, x600) for testing.
+- `REAL_SECONDS_PER_GAME_HOUR = 1200` (about 20 real minutes per in-game hour). One full day is about 8 real hours, so a 7-day run is long by design. **T** cycles a debug time scale (x1, x30, x120, x600).
 - The game starts Day 1 at 07:00.
-- **Night (20:00–06:00) is the danger window.** Ambient light drops very low, fog closes in, and threats spawn: 3 on night 1, increasing by one each night up to 9.
-- Threats wander, then chase when the player is close. A lit flashlight makes them notice you from farther away. Contact deals damage.
-- Audio cues are procedural (WebAudio): footsteps, distant barks and shouts, and a heartbeat when a threat is near.
-- At dawn, threats despawn.
+- Daylight is a dim, cool directional light. It falls toward near-black at night, with fog closing in.
+- **Night (20:00–06:00)** spawns street threats: 3 on night 1, increasing by one each night, up to 8. They wander, then chase when close. A lit flashlight makes them notice you from farther away.
+- At dawn, street threats despawn.
+- Interiors keep a dim warm lamp so they stay readable during the blackout.
 
-## Planned threat types
+## Camera
 
-| Threat | Prototype | Later |
-|---|---|---|
-| Looters | Simple chasers at night, melee contact damage | Groups, patrol routes, daylight shakedowns, trading |
-| Stray dogs | Faster chasers, shorter aggro, bark cues | Packs that flank, noise attraction |
-| Desperate survivors | Not yet | Beg, trade, or turn hostile depending on your supplies |
-| Environmental | Darkness, hunger, thirst | Weather, fires, collapsed streets, contaminated water |
+Third-person, behind and above the shoulder. Free-look orbits the camera without turning the player: hold right mouse or **C** on desktop, or use the **LOOK** toggle or a two-finger drag on mobile. Releasing free-look eases the offset back.
 
-## Story premise
+## Combat and escalation
 
-Three nights ago the lights went out across the Mid-South and never came back. It was not a storm. A coordinated cyberattack broke into grid-control systems, and when an MLGW substation on the river side tried to switch load around the fault, it failed and the cascade took downtown Memphis with it. The truth comes out in pieces: a looping broadcast on 91.1 FM, a looter whose cousin works an MLGW line crew, and a retired trolley driver who knows the riverfront. A relief crew is staging at the Pyramid and broadcasting that boats will come at the end of the week. Reaching them is the reason to push deeper into the city, beyond the seven-day clock.
+Attack with **F**, **J**, or click (**ATTACK** on mobile). Hits check distance and facing, not line of sight. **Q** / **WPN** cycles fists, pipe, bat, and pistol. The pistol uses limited ammo.
 
-## Story beats
+| Stage | Where | Resistance | Loot |
+|---|---|---|---|
+| Scavenge | Blues City General Store, A. Schwab | None | Food, water, batteries, meds, pipe, bat, the working radio |
+| Guarded | 266 Lofts apartment, church bookstore basement | Patrol, chase, melee | Med stash, pistol, ammo, keys. Story loot stays put until the guards are down. |
+| Boss | Old Dominick's Distillery | Four gang members and a tougher leader, with crates, barrels, and cars as cover | Ammo, meds, food. Clearing the leader opens the river road. |
 
-1. **Day 1, Main Street.** Miss Odessa points you to a working flashlight and mentions a voice on the radio out by the Pyramid.
-2. **The radio.** On the stalled trolley on Main St. The broadcast says relief is staging at the Pyramid, and that this "was not weather."
-3. **Dre.** Appears after you find the radio. He passes on what his cousin on an MLGW line crew said: someone got into the control system, then a substation tripped.
-4. **The map.** Visitor kiosk on Beale St. A red cross marks the clinic's med stash on the south side. Junie appears nearby and asks you to bring it back for her injured brother.
-5. **The med kit stash.** South side. Taking it brings Mr. Marcus, the trolley driver, out by the trolley on Main.
-6. **Mr. Marcus.** Explains the cause plainly: a coordinated cyber intrusion, then a failed switching operation at the river-side substation. He points you west through the riverfront park and north along the bank to the Pyramid.
-7. **Sgt. Reyes at the Pyramid.** Confirms the attack and tells you to hold out until the seventh day turns.
-8. **Day 8.** Boats arrive. The ending text notes whether you reached the Pyramid.
+Weapons and med packs can also drop from downed enemies.
 
-The key items gate the chain: the radio brings in Dre, the map brings in Junie, and the stash brings in Marcus, who sends you to the Pyramid.
+## Interiors
+
+Doorways sit just outside real OSM footprints. Walking in fades to black and loads a mini-scene placed far from the city. The exit door fades you back to the street. You cannot walk out through the exit gap; leave with E / USE.
+
+| Interior | Real building | OSM id | Enemies | Loot |
+|---|---|---|---|---|
+| Convenience store | Blues City General Store, Beale | `w377310102` | None | Food, water, batteries, pipe, meds |
+| Pharmacy shelves | A. Schwab, Beale (used as the pharmacy stand-in) | `w95136900` | None | Meds, water, food, bat, batteries, working radio |
+| Apartment | 266 Lofts, South Front Street | `w779422854` | 2 guards | Med kit stash, pistol, ammo, food, water, meds |
+| Church basement | Church of God in Christ Bookstore, East Pontotoc | `w478478772` | 3 guards | Ring of keys, food, water, meds, ammo, batteries |
+| Gang warehouse | Old Dominick's Distillery, toward the river | `w779653608` | 4 gang members + boss | Ammo, meds, food |
+
+These interiors are authored rooms, not the real floor plans.
 
 ## NPC encounters
 
-| Name | Role | Trigger | Purpose |
-|---|---|---|---|
-| Miss Odessa | Survivor, guide figure | Present from the start, on the corner near spawn | Sets the tone, points to the flashlight and the radio |
-| Dre | Looter (talks, not hostile by day) | Finding the working radio | First hint that the blackout was an attack; warns about nights past Beale |
-| Junie | Survivor | Finding the city map | Sends you to the med kit stash; ties the stash to helping others |
-| Mr. Marcus | Guide, retired Main St trolley driver | Finding the med kit stash; waits by the trolley on Main | Explains why the grid went down and gives directions to the Pyramid |
-| Sgt. Reyes | Relief crew | Reaching the riverbank near the Pyramid after Marcus's directions | Confirms the cause and the rescue timeline |
+No cutscenes. Short Memphis dialogue, triggered by proximity and story items.
 
-Night looters and stray dogs are threats, not dialogue NPCs.
+| Name | Trigger | What they unlock |
+|---|---|---|
+| Miss Odessa | Present from the start, near spawn on Beale | Points to the flashlight, the two Beale stores, and a radio |
+| Dre | Picking up the working radio in A. Schwab | Opens 266 Lofts and explains the MLGW failure |
+| Mr. Marcus | Taking the med stash in 266 Lofts, after the guards are down | Opens the church bookstore basement and points to the distillery blocking the river road |
+| Sgt. Reyes | The gang leader falls | Waits at the relief landing. Boarding the boat wins. |
+
+Story chain: flashlight → scavenge the Beale stores and find the radio → apartment stash → church keys → distillery → boats.
+
+Premise: a coordinated cyberattack hit grid-control systems, and an MLGW substation on the river side failed while switching load. Relief boats are staging on the river. The gang at Old Dominick's sits between downtown and that landing.
+
+## Win and lose
+
+- **Boats:** after the boss is dead, reach the relief landing west of the distillery and board.
+- **Seven days:** survive until Day 8 begins.
+- **Lose:** health reaches 0.
+
+## OSM data status
+
+Source: `map-data/`, cleaned from OpenStreetMap. © OpenStreetMap contributors.
+
+- **245** cleaned buildings and **613** road segments.
+- Bounding box: south 35.1378, west -90.0632, north 35.1450, east -90.0510. Origin 35.1414, -90.0571. Local x is meters east, z is meters south.
+- Heights: 5 from a height tag, 70 from building levels, 170 defaults. Most buildings are therefore default heights.
+- 121 buildings are named.
+- Roads are mostly footways (348) and service roads (111), plus tertiary, secondary, primary, residential, steps, and cycleways.
+- The box runs from Beale Street west to the riverbank, which is enough for the five story interiors and the boat landing.
+- **Widening is not required for this slice.** All five interiors and the landing fit. Widening north toward Union Avenue and Peabody Place would add more named buildings for later interiors, at the cost of more geometry on phones. Do that when a later chapter needs those blocks, not before.
+
+Buildings are low-poly extrusions of the footprints, merged per material, with a subtle edge overlay. Roads are dark strips. The river is a plane on the west. Collision uses footprint polygons outdoors and boxes indoors.
+
+## What's stubbed
+
+- Interior layouts are hand-built stand-ins, not surveyed floor plans.
+- Characters are simple block figures. No animation beyond walk bob and a swing.
+- Cover props block movement, but enemies do not use cover tactically.
+- No save/load, minimap, or audio beyond procedural cues.
+- Night streets are intentionally very dark without the flashlight.
 
 ## Roadmap: prototype to vertical slice
 
-1. **Prototype (this build).** Street grid, third-person controller for desktop and touch, survival stats, scavenging, day/night with blackout lighting, night threats, story chain, 7-day win/lose.
-2. **Feel and readability.** Better character models and animation, camera collision polish, landmark signage that reads at a distance, a minimap or objective marker, save/load in localStorage.
-3. **Survival depth.** Interiors you can enter and shelter in, crafting (batteries, bandages), noise and stealth, weather, injuries.
-4. **Threats and encounters.** Looter groups, dog packs, daytime encounters, trading, simple combat or evasion choices, faction reputation.
-5. **Vertical slice.** One polished district of downtown Memphis covering Days 1–3 with the full story chain, final art and audio pass, tuned pacing, and mobile performance targets.
+1. **Real city and story interiors (this build).** OSM Beale-to-river streets, third-person camera with free-look, day/night, five interiors with escalating fights, story unlocks, boats or 7-day win.
+2. **Feel and readability.** Better character models, clearer street-level landmarks, an objective marker, save/load.
+3. **Survival depth.** Shelter, crafting, noise, weather, injuries.
+4. **Encounters.** Daytime groups, trading, enemies that use cover.
+5. **Vertical slice.** One polished downtown district covering the full story chain, with an art and audio pass and a phone performance target. Widen the OSM extract north only if that slice needs Union or Peabody.
