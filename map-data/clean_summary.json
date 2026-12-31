@@ -1,0 +1,53 @@
+{
+ "bbox": {
+  "south": 35.1378,
+  "west": -90.0632,
+  "north": 35.145,
+  "east": -90.051
+ },
+ "origin": {
+  "lat": 35.1414,
+  "lon": -90.0571
+ },
+ "raw_building_elements": 254,
+ "raw_building_ways": 244,
+ "raw_building_relations": 3,
+ "raw_building_parts": 7,
+ "candidate_polygons": 255,
+ "skipped": {},
+ "building_clean_stats": {
+  "dropped_tiny_area": 3,
+  "dropped_building_part_inside_outline": 7
+ },
+ "cleaned_buildings": 245,
+ "height_sources": {
+  "default": 170,
+  "levels": 70,
+  "height": 5
+ },
+ "named_buildings": 121,
+ "raw_road_ways": 614,
+ "cleaned_road_segments": 613,
+ "named_roads": 32,
+ "road_stats": {
+  "clipped_to_bbox": 84,
+  "dropped_tiny_piece": 5,
+  "raw_points": 3046,
+  "clean_points": 1766
+ },
+ "road_types": {
+  "footway": 348,
+  "service": 111,
+  "tertiary": 33,
+  "secondary": 30,
+  "primary": 23,
+  "residential": 20,
+  "steps": 19,
+  "cycleway": 15,
+  "pedestrian": 9,
+  "platform": 4,
+  "path": 1
+ },
+ "building_vertices_raw": 2109,
+ "building_vertices_clean": 1729
+}

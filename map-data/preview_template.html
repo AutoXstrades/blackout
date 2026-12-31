@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Blackout — Downtown Memphis map preview (OpenStreetMap)</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d10; color: #ddd; font: 13px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+  #app { position: fixed; inset: 0; }
+  canvas { display: block; touch-action: none; }
+  #panel { position: fixed; left: 10px; top: 10px; max-width: min(340px, calc(100vw - 20px)); background: rgba(10,12,16,.78); border: 1px solid #2a2f38; border-radius: 8px; padding: 10px 12px; backdrop-filter: blur(4px); }
+  #panel h1 { font-size: 15px; margin: 0 0 4px; letter-spacing: .04em; }
+  #panel .muted { color: #9aa3ad; }
+  #panel label { display: inline-flex; align-items: center; gap: 4px; margin: 6px 10px 0 0; cursor: pointer; }
+  #panel button { margin: 8px 6px 0 0; background: #1d232c; color: #ddd; border: 1px solid #39414d; border-radius: 6px; padding: 5px 9px; cursor: pointer; }
+  #tip { position: fixed; pointer-events: none; background: rgba(0,0,0,.8); padding: 4px 7px; border-radius: 4px; display: none; white-space: nowrap; }
+  #err { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; padding: 20px; text-align: center; color: #f88; }
+  a { color: #8ab4f8; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="panel">
+  <h1>BLACKOUT — Memphis map slice</h1>
+  <div id="stats" class="muted"></div>
+  <div class="muted">Drag / one finger: orbit · right-drag / two fingers: pan · wheel / pinch: zoom</div>
+  <div>
+    <label><input type="checkbox" id="tgFoot" checked> footways &amp; steps</label>
+    <label><input type="checkbox" id="tgLabels"> street names</label>
+  </div>
+  <div><button id="reset">Reset view</button><button id="top">Top-down</button></div>
+  <div class="muted" style="margin-top:6px">© OpenStreetMap contributors (ODbL)</div>
+</div>
+<div id="tip"></div>
+<div id="err"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+<!-- Data embedded so the page works straight from file:// -->
+<script id="buildings-data" type="application/json">__BUILDINGS__</script>
+<script id="roads-data" type="application/json">__ROADS__</script>
+
+<script>
+(function () {
+  'use strict';
+  function fail(msg) { var e = document.getElementById('err'); e.style.display = 'flex'; e.textContent = msg; }
+  if (typeof THREE === 'undefined') { fail('Three.js failed to load from the CDN. Check your internet connection.'); return; }
+
+  var B = JSON.parse(document.getElementById('buildings-data').textContent);
+  var R = JSON.parse(document.getElementById('roads-data').textContent);
+  var buildings = B.buildings, roads = R.roads;
+
+  var app = document.getElementById('app');
+  var renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  app.appendChild(renderer.domElement);
+
+  var scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0b0d10);
+  scene.fog = new THREE.Fog(0x0b0d10, 1800, 4200);
+
+  var camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 1, 8000);
+  var controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.maxPolarAngle = Math.PI / 2 - 0.02;
+  controls.screenSpacePanning = false;
+
+  scene.add(new THREE.HemisphereLight(0xcfd8e6, 0x20242a, 0.75));
+  var sun = new THREE.DirectionalLight(0xffffff, 0.85);
+  sun.position.set(-300, 600, 250);
+  scene.add(sun);
+
+  // Ground extent from bbox (local meters; x east, z south)
+  var bb = B.bbox, o = B.origin;
+  var kx = 111320 * Math.cos(o.lat * Math.PI / 180), kz = 111132;
+  var x0 = (bb.west - o.lon) * kx, x1 = (bb.east - o.lon) * kx;
+  var z0 = -(bb.north - o.lat) * kz, z1 = -(bb.south - o.lat) * kz;
+  var gw = x1 - x0, gd = z1 - z0;
+
+  var ground = new THREE.Mesh(new THREE.PlaneGeometry(gw, gd), new THREE.MeshLambertMaterial({ color: 0x1a1d22 }));
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.set((x0 + x1) / 2, -0.05, (z0 + z1) / 2);
+  scene.add(ground);
+  var grid = new THREE.GridHelper(Math.max(gw, gd), Math.round(Math.max(gw, gd) / 50), 0x2a3038, 0x22272e);
+  grid.position.set((x0 + x1) / 2, -0.02, (z0 + z1) / 2);
+  scene.add(grid);
+
+  // ---- Roads as flat strips ----
+  var ROAD_COLOR = {
+    primary: 0x3a3f47, secondary: 0x363b43, tertiary: 0x32373f, residential: 0x2e333a,
+    service: 0x282c33, pedestrian: 0x4a4038, footway: 0x3d3a36, steps: 0x4a4440,
+    cycleway: 0x2f3a36, path: 0x3d3a36, platform: 0x44403a
+  };
+  var FOOT = { footway: 1, steps: 1, cycleway: 1, path: 1, platform: 1 };
+
+  function stripGeometry(list) {
+    var pos = [], idx = [], base = 0;
+    list.forEach(function (r) {
+      var p = r.points_xz, w = (r.width_m || 4) / 2, n = p.length;
+      if (n < 2) return;
+      // per-vertex left normals averaged from adjacent segments (simple mitre)
+      for (var i = 0; i < n; i++) {
+        var nx = 0, nz = 0;
+        if (i > 0) { var dx = p[i][0] - p[i - 1][0], dz = p[i][1] - p[i - 1][1], l = Math.hypot(dx, dz) || 1; nx += -dz / l; nz += dx / l; }
+        if (i < n - 1) { var dx2 = p[i + 1][0] - p[i][0], dz2 = p[i + 1][1] - p[i][1], l2 = Math.hypot(dx2, dz2) || 1; nx += -dz2 / l2; nz += dx2 / l2; }
+        var nl = Math.hypot(nx, nz) || 1; nx /= nl; nz /= nl;
+        var m = w;
+        if (i > 0 && i < n - 1) { // mitre length correction, clamped
+          var ax = p[i][0] - p[i - 1][0], az = p[i][1] - p[i - 1][1], al = Math.hypot(ax, az) || 1;
+          var dot = nx * (-az / al) + nz * (ax / al);
+          m = w / Math.max(0.5, Math.abs(dot));
+        }
+        pos.push(p[i][0] + nx * m, 0, p[i][1] + nz * m, p[i][0] - nx * m, 0, p[i][1] - nz * m);
+      }
+      for (var j = 0; j < n - 1; j++) {
+        var a = base + j * 2;
+        idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+      base += n * 2;
+    });
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  }
+
+  var groups = {};
+  var byType = {};
+  roads.forEach(function (r) { (byType[r.highway] = byType[r.highway] || []).push(r); });
+  var order = ['service', 'residential', 'tertiary', 'secondary', 'primary', 'pedestrian', 'footway', 'steps', 'cycleway', 'path', 'platform'];
+  Object.keys(byType).forEach(function (t) { if (order.indexOf(t) < 0) order.push(t); });
+  var footGroup = new THREE.Group();
+  order.forEach(function (t, k) {
+    if (!byType[t]) return;
+    var mesh = new THREE.Mesh(stripGeometry(byType[t]), new THREE.MeshLambertMaterial({ color: ROAD_COLOR[t] || 0x30343b, side: THREE.DoubleSide }));
+    mesh.position.y = 0.02 + k * 0.012;
+    if (FOOT[t]) footGroup.add(mesh); else scene.add(mesh);
+  });
+  scene.add(footGroup);
+
+  // ---- Buildings as extruded footprints ----
+  var bGroup = new THREE.Group();
+  var pickables = [];
+  var maxH = 0;
+  buildings.forEach(function (b) {
+    var fp = b.footprint_xz;
+    if (!fp || fp.length < 4) return;
+    var shape = new THREE.Shape();
+    // Shape lives in XY; after rotateX(-90deg) shape-y maps to -z, so feed -z.
+    shape.moveTo(fp[0][0], -fp[0][1]);
+    for (var i = 1; i < fp.length; i++) shape.lineTo(fp[i][0], -fp[i][1]);
+    (b.holes_xz || []).forEach(function (h) {
+      var path = new THREE.Path();
+      path.moveTo(h[0][0], -h[0][1]);
+      for (var j = 1; j < h.length; j++) path.lineTo(h[j][0], -h[j][1]);
+      shape.holes.push(path);
+    });
+    var hgt = Math.max(2, b.height_m || 7);
+    maxH = Math.max(maxH, hgt);
+    var geo = new THREE.ExtrudeGeometry(shape, { depth: hgt, bevelEnabled: false });
+    geo.rotateX(-Math.PI / 2);
+    // gray shade by height: taller = slightly lighter
+    var shade = 0.42 + 0.28 * Math.min(1, hgt / 120);
+    var col = new THREE.Color(shade, shade, shade * 1.03);
+    if (b.height_source === 'default') col.multiplyScalar(0.92);
+    var mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: col }));
+    mesh.userData = b;
+    bGroup.add(mesh);
+    pickables.push(mesh);
+    var edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), new THREE.LineBasicMaterial({ color: 0x0e1013 }));
+    bGroup.add(edges);
+  });
+  scene.add(bGroup);
+
+  // ---- Street name labels (one per named street, at its longest segment midpoint) ----
+  var labelGroup = new THREE.Group();
+  var longest = {};
+  roads.forEach(function (r) {
+    if (!r.name || FOOT[r.highway] || r.highway === 'service') return;
+    if (!longest[r.name] || r.length_m > longest[r.name].length_m) longest[r.name] = r;
+  });
+  function textSprite(text) {
+    var c = document.createElement('canvas'), ctx = c.getContext('2d');
+    ctx.font = 'bold 40px system-ui, sans-serif';
+    var w = Math.ceil(ctx.measureText(text).width) + 24;
+    c.width = w; c.height = 60;
+    ctx = c.getContext('2d');
+    ctx.font = 'bold 40px system-ui, sans-serif';
+    ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(0, 0, w, 60);
+    ctx.fillStyle = '#e8e8e8'; ctx.textBaseline = 'middle'; ctx.fillText(text, 12, 32);
+    var tex = new THREE.CanvasTexture(c);
+    var sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+    sp.scale.set(w / 60 * 22, 22, 1);
+    return sp;
+  }
+  Object.keys(longest).forEach(function (name) {
+    var p = longest[name].points_xz, m = p[Math.floor(p.length / 2)];
+    var s = textSprite(name);
+    s.position.set(m[0], 14, m[1]);
+    labelGroup.add(s);
+  });
+  labelGroup.visible = false;
+  scene.add(labelGroup);
+
+  // ---- UI ----
+  var named = buildings.filter(function (b) { return b.name; }).length;
+  document.getElementById('stats').textContent = buildings.length + ' buildings (' + named + ' named), tallest ' +
+    Math.round(maxH) + ' m · ' + roads.length + ' road/path segments · ' + Math.round(gw) + ' × ' + Math.round(gd) + ' m';
+
+  function resetView() {
+    camera.position.set((x0 + x1) / 2 + 150, 520, z1 + 650);
+    controls.target.set((x0 + x1) / 2, 0, (z0 + z1) / 2 - 40);
+    controls.update();
+  }
+  resetView();
+  document.getElementById('reset').addEventListener('click', resetView);
+  document.getElementById('top').addEventListener('click', function () {
+    camera.position.set((x0 + x1) / 2, 1300, (z0 + z1) / 2 + 1);
+    controls.target.set((x0 + x1) / 2, 0, (z0 + z1) / 2);
+    controls.update();
+  });
+  document.getElementById('tgFoot').addEventListener('change', function (e) { footGroup.visible = e.target.checked; });
+  document.getElementById('tgLabels').addEventListener('change', function (e) { labelGroup.visible = e.target.checked; });
+
+  // hover / tap info
+  var ray = new THREE.Raycaster(), mouse = new THREE.Vector2(), tip = document.getElementById('tip');
+  function pick(cx, cy) {
+    mouse.x = (cx / window.innerWidth) * 2 - 1;
+    mouse.y = -(cy / window.innerHeight) * 2 + 1;
+    ray.setFromCamera(mouse, camera);
+    var hit = ray.intersectObjects(pickables, false)[0];
+    if (!hit) { tip.style.display = 'none'; return; }
+    var b = hit.object.userData;
+    tip.textContent = (b.name || 'Unnamed building') + (b.type ? ' · ' + b.type : '') + ' · ' + b.height_m + ' m / ' + b.levels + ' lvl (' + b.height_source + ')';
+    tip.style.display = 'block';
+    tip.style.left = Math.min(cx + 12, window.innerWidth - tip.offsetWidth - 8) + 'px';
+    tip.style.top = (cy + 12) + 'px';
+  }
+  renderer.domElement.addEventListener('pointermove', function (e) { if (e.pointerType === 'mouse') pick(e.clientX, e.clientY); });
+  var downAt = null;
+  renderer.domElement.addEventListener('pointerdown', function (e) { downAt = [e.clientX, e.clientY]; });
+  renderer.domElement.addEventListener('pointerup', function (e) {
+    if (downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) < 6) pick(e.clientX, e.clientY);
+    downAt = null;
+  });
+
+  window.addEventListener('resize', function () {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  (function animate() {
+    requestAnimationFrame(animate);
+    controls.update();
+    renderer.render(scene, camera);
+  })();
+})();
+</script>
+</body>
+</html>
