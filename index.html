@@ -1,0 +1,1049 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Blackout — Downtown Memphis</title>
+<style>
+  html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:#050608; color:#d8d2c4;
+    font-family: "Helvetica Neue", Arial, sans-serif; -webkit-user-select:none; user-select:none; touch-action:none; }
+  canvas { display:block; position:fixed; inset:0; }
+  #hud { position:fixed; inset:0; pointer-events:none; font-size:13px; text-shadow:0 1px 2px #000; }
+  .panel { background:rgba(8,9,11,0.62); border:1px solid rgba(200,190,160,0.18); border-radius:6px; padding:8px 10px; }
+  #stats { position:absolute; top:10px; left:10px; width:170px; }
+  .stat { display:flex; align-items:center; margin:3px 0; }
+  .stat span { width:58px; font-size:11px; letter-spacing:1px; text-transform:uppercase; color:#b9b2a2; }
+  .bar { flex:1; height:8px; background:#1b1c1f; border-radius:4px; overflow:hidden; }
+  .bar i { display:block; height:100%; width:100%; transition:width .15s linear; }
+  #clock { position:absolute; top:10px; right:10px; text-align:right; min-width:120px; }
+  #clock b { font-size:18px; letter-spacing:1px; }
+  #clock .sub { font-size:11px; color:#b9b2a2; }
+  #objective { position:absolute; top:104px; right:10px; max-width:240px; text-align:right; font-size:12px; }
+  #objective .lbl { font-size:10px; letter-spacing:2px; color:#c9a24a; }
+  #prompt { position:absolute; left:50%; bottom:26%; transform:translateX(-50%); display:none; font-size:14px; padding:6px 12px; }
+  #toast { position:absolute; left:50%; top:18%; transform:translateX(-50%); display:none; font-size:14px; padding:6px 12px; text-align:center; max-width:80vw; }
+  #dialogue { position:absolute; left:50%; bottom:14px; transform:translateX(-50%); width:min(640px, 92vw); display:none;
+    pointer-events:auto; cursor:pointer; }
+  #dialogue .who { color:#c9a24a; font-size:12px; letter-spacing:2px; text-transform:uppercase; margin-bottom:4px; }
+  #dialogue .line { font-size:15px; line-height:1.4; }
+  #dialogue .next { text-align:right; font-size:11px; color:#8f897c; margin-top:4px; }
+  #dmg { position:fixed; inset:0; pointer-events:none; box-shadow:inset 0 0 120px 40px rgba(160,0,0,0); transition:box-shadow .2s; }
+  /* mobile controls */
+  #touch { position:fixed; inset:0; display:none; pointer-events:none; }
+  #joy { position:absolute; left:24px; bottom:28px; width:120px; height:120px; border-radius:50%;
+    background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.18); pointer-events:auto; }
+  #knob { position:absolute; left:35px; top:35px; width:50px; height:50px; border-radius:50%; background:rgba(255,255,255,0.28); }
+  .tbtn { position:absolute; width:62px; height:62px; border-radius:50%; pointer-events:auto; display:flex; align-items:center; justify-content:center;
+    background:rgba(20,20,24,0.55); border:1px solid rgba(255,255,255,0.25); color:#e6e0d2; font-size:11px; letter-spacing:1px; text-align:center; }
+  .tbtn.on { background:rgba(201,162,74,0.55); }
+  #btnUse { right:26px; bottom:110px; }
+  #btnLight { right:100px; bottom:40px; }
+  #btnSprint { right:26px; bottom:30px; }
+  /* screens */
+  .screen { position:fixed; inset:0; display:none; align-items:center; justify-content:center; background:rgba(3,4,6,0.86); z-index:10; padding:16px; }
+  .screen.show { display:flex; }
+  .card { max-width:560px; width:100%; background:#0c0d10; border:1px solid #2a2a2e; border-radius:8px; padding:22px 24px; max-height:92vh; overflow:auto; }
+  .card h1 { margin:0 0 4px; font-size:40px; letter-spacing:10px; font-weight:300; color:#e8e1cf; }
+  .card h2 { margin:0 0 10px; font-size:28px; letter-spacing:4px; font-weight:300; }
+  .card .tag { color:#c9a24a; letter-spacing:3px; font-size:12px; text-transform:uppercase; margin-bottom:14px; }
+  .card p { line-height:1.5; font-size:14px; color:#c8c2b4; }
+  .cols { display:flex; gap:18px; flex-wrap:wrap; font-size:13px; color:#b9b2a2; }
+  .cols div { flex:1; min-width:200px; }
+  .cols b { color:#e0dacb; }
+  button.go { margin-top:14px; padding:12px 26px; font-size:16px; letter-spacing:2px; background:#c9a24a; color:#111; border:0; border-radius:4px; cursor:pointer; }
+  #err { position:fixed; left:10px; bottom:10px; color:#f88; font-size:12px; z-index:20; }
+  @media (max-width: 700px) {
+    #stats { width: 140px; padding: 6px 8px; }
+    #objective { top: auto; bottom: 196px; right: 10px; max-width: 60vw; }
+    #toast { top: 30%; }
+    #dialogue { bottom: 150px; }
+    #prompt { bottom: 34%; }
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="dmg"></div>
+
+<div id="hud">
+  <div id="stats" class="panel">
+    <div class="stat"><span>Health</span><div class="bar"><i id="bHealth" style="background:#b3413a"></i></div></div>
+    <div class="stat"><span>Hunger</span><div class="bar"><i id="bHunger" style="background:#b98a3c"></i></div></div>
+    <div class="stat"><span>Thirst</span><div class="bar"><i id="bThirst" style="background:#3f7fa8"></i></div></div>
+    <div class="stat"><span>Stamina</span><div class="bar"><i id="bStamina" style="background:#7a9a4a"></i></div></div>
+    <div class="stat"><span>Battery</span><div class="bar"><i id="bBatt" style="background:#d6c36a"></i></div></div>
+    <div id="inv" style="font-size:11px;color:#9f998c;margin-top:4px"></div>
+  </div>
+  <div id="clock" class="panel">
+    <div class="sub" id="dayLbl">DAY 1 / 7</div>
+    <b id="timeLbl">07:00</b>
+    <div class="sub" id="phaseLbl">Morning</div>
+  </div>
+  <div id="objective" class="panel"><div class="lbl">OBJECTIVE</div><div id="objText"></div></div>
+  <div id="prompt" class="panel"></div>
+  <div id="toast" class="panel"></div>
+  <div id="dialogue" class="panel"><div class="who" id="dlgWho"></div><div class="line" id="dlgLine"></div><div class="next">tap / E / Space to continue ▸</div></div>
+</div>
+
+<div id="touch">
+  <div id="joy"><div id="knob"></div></div>
+  <div class="tbtn" id="btnUse">USE</div>
+  <div class="tbtn" id="btnLight">LIGHT</div>
+  <div class="tbtn" id="btnSprint">RUN</div>
+</div>
+
+<div id="start" class="screen show">
+  <div class="card">
+    <h1>BLACKOUT</h1>
+    <div class="tag">Downtown Memphis · Grid down · Day 1</div>
+    <p>The power died three nights ago and it hasn't come back. No streetlights, no phones, no sirens that last. You've got a dead flashlight, half a bottle of water, and seven days to get through before help is supposed to come. People say there's a signal coming off the river. Find out what's broadcasting.</p>
+    <div class="cols">
+      <div><b>Desktop</b><br>WASD move · Mouse drag or click to look<br>Shift sprint · E interact · F flashlight<br>T debug: speed up time</div>
+      <div><b>Mobile</b><br>Left stick move · Drag right side to look<br>RUN / LIGHT / USE buttons<br>Tap a nearby item or person to interact</div>
+    </div>
+    <button class="go" id="btnStart">START</button>
+  </div>
+</div>
+<div id="end" class="screen">
+  <div class="card">
+    <h2 id="endTitle"></h2>
+    <p id="endText"></p>
+    <button class="go" id="btnRestart">RESTART</button>
+  </div>
+</div>
+<div id="err"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function () {
+'use strict';
+if (typeof THREE === 'undefined') { document.getElementById('err').textContent = 'Could not load Three.js from the CDN. Check your internet connection.'; return; }
+
+// ---------------------------------------------------------------- constants
+const REAL_SECONDS_PER_GAME_HOUR = 1200; // ~20 real minutes per in-game hour
+const DEBUG_TIME_SCALES = [1, 30, 120, 600];
+const WIN_DAY = 8;               // survive through day 7; dawn of day 8 = win
+const NIGHT_START = 20, NIGHT_END = 6;
+const BLOCK = 60, ROAD = 16, HALF_ROAD = ROAD / 2, SIDEWALK = 3.5;
+const GRID = [-120, -60, 0, 60, 120];   // street centerlines
+const CITY_MIN = -150, CITY_MAX = 150;
+const RIVER_X = -172;
+const PLAYER_R = 0.45;
+
+// ---------------------------------------------------------------- renderer / scene
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.outputEncoding = THREE.sRGBEncoding;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 900);
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+const hemi = new THREE.HemisphereLight(0xbfd0e6, 0x3a3630, 0.8);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff1d6, 0.9);
+scene.add(sun);
+scene.fog = new THREE.Fog(0x9fb0c0, 60, 320);
+
+// ---------------------------------------------------------------- helpers
+const colliders = []; // {minX,maxX,minZ,maxZ}
+function mat(color, opts) { return new THREE.MeshLambertMaterial(Object.assign({ color }, opts || {})); }
+function box(w, h, d, material, x, y, z, parent) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+  m.position.set(x, y, z); (parent || scene).add(m); return m;
+}
+let seed = 1337;
+function rnd() { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }
+function rr(a, b) { return a + (b - a) * rnd(); }
+function textPlane(text, w, h, fg, bg, opts) {
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = Math.round(512 * h / w);
+  const g = cv.getContext('2d');
+  g.fillStyle = bg; g.fillRect(0, 0, cv.width, cv.height);
+  g.fillStyle = fg; g.font = 'bold ' + Math.round(cv.height * 0.55) + 'px Arial';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, cv.width / 2, cv.height / 2, cv.width * 0.94);
+  const tex = new THREE.CanvasTexture(cv);
+  return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial(Object.assign({ map: tex, side: THREE.DoubleSide }, opts || {})));
+}
+
+// ---------------------------------------------------------------- city
+const winMats = [];
+function buildCity() {
+  // ground
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), mat(0x2b2c2e));
+  ground.rotation.x = -Math.PI / 2; ground.position.y = -0.02; scene.add(ground);
+
+  // river (west) + bank
+  const river = new THREE.Mesh(new THREE.PlaneGeometry(400, 900), mat(0x16202a));
+  river.rotation.x = -Math.PI / 2; river.position.set(RIVER_X - 200, -0.6, 0); scene.add(river);
+  box(6, 1.2, 900, mat(0x4a4a46), RIVER_X + 3, -0.3, 0);
+  colliders.push({ minX: -900, maxX: RIVER_X + 6, minZ: -900, maxZ: 900 });
+
+  // roads: slightly lighter strips
+  const roadMat = mat(0x35363a), walkMat = mat(0x5a5852);
+  GRID.forEach(g => {
+    const rx = box(ROAD, 0.02, 340, roadMat, g, 0.0, 0);
+    const rz = box(340, 0.02, ROAD, roadMat, 0, 0.0, g);
+  });
+
+  const bMats = [0x6b5a4c, 0x7a6a5a, 0x55504c, 0x6e4a3c, 0x4d5560, 0x80705e, 0x5c5550].map(c => mat(c));
+  const winGeoCache = {};
+
+  // blocks between street lines, plus outer rows
+  const lines = [CITY_MIN - 10].concat(GRID, [CITY_MAX + 10]);
+  for (let i = 0; i < lines.length - 1; i++) {
+    for (let j = 0; j < lines.length - 1; j++) {
+      const x0 = lines[i] + HALF_ROAD, x1 = lines[i + 1] - HALF_ROAD;
+      const z0 = lines[j] + HALF_ROAD, z1 = lines[j + 1] - HALF_ROAD;
+      const w = x1 - x0, d = z1 - z0;
+      if (w < 8 || d < 8) continue;
+      const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+      // sidewalk slab
+      box(w, 0.18, d, walkMat, cx, 0.09, cz);
+      // leave the riverfront park block (west edge, middle) open-ish: skip buildings there
+      if (i === 0 && (j === 2 || j === 3)) { buildPark(cx, cz, w, d); continue; }
+      // 1-4 buildings per block with alleys
+      const nx = rnd() < 0.5 ? 1 : 2, nz = rnd() < 0.5 ? 1 : 2;
+      const gap = 2.0, inset = SIDEWALK;
+      const bw = (w - inset * 2 - gap * (nx - 1)) / nx, bd = (d - inset * 2 - gap * (nz - 1)) / nz;
+      for (let a = 0; a < nx; a++) for (let b = 0; b < nz; b++) {
+        const bx = x0 + inset + a * (bw + gap) + bw / 2;
+        const bz = z0 + inset + b * (bd + gap) + bd / 2;
+        const h = rr(9, 22) + (Math.abs(cx) < 70 && Math.abs(cz) < 70 ? rr(6, 30) : 0);
+        addBuilding(bx, bz, bw * rr(0.9, 1), bd * rr(0.9, 1), h, bMats[Math.floor(rnd() * bMats.length)]);
+      }
+    }
+  }
+
+  // streetlights at intersections corners
+  GRID.forEach(gx => GRID.forEach(gz => {
+    [[1, 1], [-1, -1]].forEach(([sx, sz]) => addStreetlight(gx + sx * (HALF_ROAD + 1.2), gz + sz * (HALF_ROAD + 1.2)));
+  }));
+
+  // abandoned cars
+  const carColors = [0x5a1f1f, 0x2a3444, 0x6a6a66, 0x2e3a2e, 0x1d1d20, 0x5c4a2a, 0x7a7a80];
+  for (let k = 0; k < 34; k++) {
+    const along = rnd() < 0.5;
+    const g = GRID[Math.floor(rnd() * GRID.length)];
+    const t = rr(CITY_MIN + 10, CITY_MAX - 10);
+    const lane = (rnd() < 0.5 ? -1 : 1) * rr(3.2, 5.6);
+    const x = along ? g + lane : t, z = along ? t : g + lane;
+    if (Math.hypot(x - 30, z - 95) < 8) continue;
+    addCar(x, z, along ? 0 : Math.PI / 2, carColors[Math.floor(rnd() * carColors.length)], rnd() < 0.3);
+  }
+
+  // trolley line down Main St (x = 0): rails + overhead wire poles + a stalled trolley
+  const railMat = mat(0x6e6a62);
+  [-1.2, 1.2].forEach(o => box(0.12, 0.05, 320, railMat, o, 0.03, 0));
+  for (let z = -150; z <= 150; z += 30) {
+    box(0.18, 6.5, 0.18, mat(0x2c2c2e), 7.2, 3.25, z);
+    box(7.6, 0.08, 0.08, mat(0x2c2c2e), 3.6, 6.3, z);
+  }
+  const wire = box(0.04, 0.04, 320, mat(0x222224), 0, 6.1, 0);
+  addTrolley(0, 40);
+
+  // street signs
+  addSign('MAIN ST', 4.5, -52, 0);
+  addSign('BEALE ST', -52, 64.5, Math.PI / 2);
+
+  // Beale Street sign — the big lit-style sign across Beale at 2nd? simplified: arch sign over Beale (z=60) near x=-60
+  buildBealeSign(-60, 60);
+
+  // Pyramid off on the riverside (northwest), across the river edge
+  buildPyramid(-250, -150);
+}
+function buildPark(cx, cz, w, d) {
+  box(w - 6, 0.2, d - 6, mat(0x2f3a28), cx, 0.1, cz);
+  for (let k = 0; k < 7; k++) {
+    const tx = cx + rr(-w / 2 + 5, w / 2 - 5), tz = cz + rr(-d / 2 + 5, d / 2 - 5);
+    box(0.4, 2.4, 0.4, mat(0x3b2c20), tx, 1.2, tz);
+    const crown = new THREE.Mesh(new THREE.ConeGeometry(2.0, 4.2, 6), mat(0x24301f));
+    crown.position.set(tx, 4.2, tz); scene.add(crown);
+  }
+}
+function addBuilding(x, z, w, d, h, material) {
+  box(w, h, d, material, x, h / 2 + 0.18, z);
+  colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
+  // roof lip
+  box(w + 0.4, 0.5, d + 0.4, mat(0x2a2a2c), x, h + 0.4, z);
+  // windows: instanced dark panels on 4 faces; a few "lit by candle" handled via material color (all dark: power outage)
+  const wm = new THREE.MeshLambertMaterial({ color: 0x0b0d12 });
+  winMats.push(wm);
+  const floors = Math.max(1, Math.floor((h - 3) / 3.2));
+  const place = (faceLen, axis, sign) => {
+    const cols = Math.max(1, Math.floor(faceLen / 3));
+    const geo = new THREE.PlaneGeometry(1.3, 1.8);
+    const inst = new THREE.InstancedMesh(geo, wm, cols * floors);
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3();
+    let n = 0;
+    for (let f = 0; f < floors; f++) for (let c = 0; c < cols; c++) {
+      const off = -faceLen / 2 + (c + 0.5) * (faceLen / cols);
+      const y = 3.2 + f * 3.2;
+      if (axis === 'z') { p.set(x + off, y, z + sign * (d / 2 + 0.03)); q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), sign > 0 ? 0 : Math.PI); }
+      else { p.set(x + sign * (w / 2 + 0.03), y, z + off); q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), sign > 0 ? Math.PI / 2 : -Math.PI / 2); }
+      m4.compose(p, q, s); inst.setMatrixAt(n++, m4);
+    }
+    scene.add(inst);
+  };
+  place(w, 'z', 1); place(w, 'z', -1); place(d, 'x', 1); place(d, 'x', -1);
+  // ground floor storefront (dark glass)
+  const sf = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(w * 0.7, 8), 2.4), wm);
+  sf.position.set(x, 1.5, z + d / 2 + 0.04); scene.add(sf);
+}
+function addStreetlight(x, z) {
+  const pole = mat(0x1e2022);
+  box(0.18, 6.5, 0.18, pole, x, 3.25, z);
+  box(1.4, 0.12, 0.12, pole, x + 0.6, 6.4, z);
+  const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.18, 0.3), new THREE.MeshLambertMaterial({ color: 0x555a60 }));
+  lamp.position.set(x + 1.2, 6.3, z); scene.add(lamp); // off: power outage
+  colliders.push({ minX: x - 0.2, maxX: x + 0.2, minZ: z - 0.2, maxZ: z + 0.2 });
+}
+function addCar(x, z, rot, color, flipped) {
+  const g = new THREE.Group();
+  const body = box(2.0, 0.7, 4.4, mat(color), 0, 0.6, 0, g);
+  box(1.8, 0.65, 2.2, mat(0x0e1116), 0, 1.25, -0.2, g); // cabin, dark glass
+  const wheelM = mat(0x0a0a0a);
+  [[-0.95, 1.4], [0.95, 1.4], [-0.95, -1.4], [0.95, -1.4]].forEach(([wx, wz]) => {
+    const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.25, 8), wheelM);
+    wh.rotation.z = Math.PI / 2; wh.position.set(wx, 0.36, wz); g.add(wh);
+  });
+  g.position.set(x, 0, z); g.rotation.y = rot + rr(-0.25, 0.25) + (flipped ? Math.PI : 0);
+  if (rnd() < 0.25) g.rotation.z = 0.08; // sitting on a flat
+  scene.add(g);
+  const ex = rot === 0 ? 1.1 : 2.3, ez = rot === 0 ? 2.3 : 1.1;
+  colliders.push({ minX: x - ex, maxX: x + ex, minZ: z - ez, maxZ: z + ez });
+}
+function addTrolley(x, z) {
+  const g = new THREE.Group();
+  box(2.6, 2.8, 11, mat(0x6e2a24), 0, 1.8, 0, g);
+  box(2.65, 0.9, 10.4, mat(0x0d1014), 0, 2.4, 0, g);
+  box(2.7, 0.3, 11.2, mat(0xd8d0b8), 0, 3.3, 0, g);
+  box(0.1, 1.6, 0.1, mat(0x222), 0, 4.1, -2, g);
+  g.position.set(x, 0, z); scene.add(g);
+  colliders.push({ minX: x - 1.4, maxX: x + 1.4, minZ: z - 5.6, maxZ: z + 5.6 });
+}
+function addSign(text, x, z, rot) {
+  box(0.1, 3.2, 0.1, mat(0x333), x, 1.6, z);
+  const s = textPlane(text, 2.2, 0.5, '#e8e8e0', '#1f4d2e');
+  s.position.set(x, 3.0, z); s.rotation.y = rot; scene.add(s);
+}
+function buildBealeSign(x, z) {
+  const post = mat(0x202022);
+  box(0.4, 7, 0.4, post, x, 3.5, z - HALF_ROAD - 1);
+  box(0.4, 7, 0.4, post, x, 3.5, z + HALF_ROAD + 1);
+  const sign = textPlane('BEALE ST.', 14, 2.6, '#f2c14e', '#141418');
+  sign.position.set(x, 6.2, z); sign.rotation.y = Math.PI / 2; scene.add(sign);
+  const neon = textPlane('HOME OF THE BLUES', 10, 1.0, '#7a3a6a', '#141418');
+  neon.position.set(x + 0.02, 4.4, z); neon.rotation.y = Math.PI / 2; scene.add(neon);
+}
+function buildPyramid(x, z) {
+  const h = 98, base = 130;
+  const geo = new THREE.ConeGeometry(base / Math.SQRT2, h, 4);
+  const pyr = new THREE.Mesh(geo, mat(0x8d9299));
+  pyr.rotation.y = Math.PI / 4; pyr.position.set(x, h / 2 - 1, z); scene.add(pyr);
+  // observation deck cap
+  box(6, 4, 6, mat(0x5a6068), x, h - 2, z);
+  colliders.push({ minX: x - base / 2, maxX: x + base / 2, minZ: z - base / 2, maxZ: z + base / 2 });
+  const lbl = textPlane('THE PYRAMID', 30, 5, '#9aa0a8', '#1a1c20');
+  lbl.position.set(x + 20, 30, z + 46.5); scene.add(lbl);
+}
+buildCity();
+
+// ---------------------------------------------------------------- characters
+function makePerson(shirt, pants, skin) {
+  const g = new THREE.Group();
+  const torso = box(0.62, 0.75, 0.36, mat(shirt), 0, 1.15, 0, g);
+  box(0.56, 0.8, 0.32, mat(pants), 0, 0.42, 0, g);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), mat(skin || 0x8a6246));
+  head.position.y = 1.72; g.add(head);
+  const armL = box(0.16, 0.66, 0.16, mat(shirt), -0.4, 1.12, 0, g);
+  const armR = box(0.16, 0.66, 0.16, mat(shirt), 0.4, 1.12, 0, g);
+  g.userData = { armL, armR, torso };
+  scene.add(g);
+  return g;
+}
+function makeDog() {
+  const g = new THREE.Group();
+  const m = mat(0x4a3a2a);
+  box(0.35, 0.36, 0.9, m, 0, 0.5, 0, g);
+  box(0.26, 0.26, 0.32, m, 0, 0.66, 0.55, g);
+  box(0.08, 0.3, 0.08, m, 0, 0.55, -0.5, g);
+  [[-0.12, 0.3], [0.12, 0.3], [-0.12, -0.3], [0.12, -0.3]].forEach(([x, z]) => box(0.08, 0.34, 0.08, m, x, 0.17, z, g));
+  scene.add(g);
+  return g;
+}
+const player = makePerson(0x3b4a3a, 0x2b2f3a, 0x7a563c);
+// backpack
+box(0.46, 0.5, 0.22, mat(0x4a3a28), 0, 1.2, -0.28, player);
+
+// flashlight: spotlight from player, target ahead
+const flash = new THREE.SpotLight(0xfff0cc, 0, 55, 0.62, 0.5, 0.7);
+const flashTarget = new THREE.Object3D();
+scene.add(flash, flashTarget);
+flash.target = flashTarget;
+const flashGlow = new THREE.PointLight(0xffe0a0, 0, 9, 1.2);
+scene.add(flashGlow);
+
+// ---------------------------------------------------------------- collision
+function blocked(x, z, r) {
+  r = r || PLAYER_R;
+  if (x < CITY_MIN - 12 || x > CITY_MAX + 12 || z < CITY_MIN - 12 || z > CITY_MAX + 12) return true;
+  for (let i = 0; i < colliders.length; i++) {
+    const c = colliders[i];
+    if (x + r > c.minX && x - r < c.maxX && z + r > c.minZ && z - r < c.maxZ) return true;
+  }
+  return false;
+}
+function moveWithCollision(obj, dx, dz, r) {
+  const p = obj.position;
+  if (!blocked(p.x + dx, p.z, r)) p.x += dx;
+  if (!blocked(p.x, p.z + dz, r)) p.z += dz;
+}
+function clearSpot(x, z) { return !blocked(x, z, 0.8); }
+
+// ---------------------------------------------------------------- items & pickups
+const ITEM_INFO = {
+  food:    { label: 'canned food', color: 0xc0703a },
+  water:   { label: 'bottled water', color: 0x3f8fc0 },
+  meds:    { label: 'first aid', color: 0xd8d8d8 },
+  battery: { label: 'batteries', color: 0xd6c36a },
+  flashlight: { label: 'a working flashlight', color: 0xf0e0a0 },
+  radio:   { label: 'a working radio', color: 0x9a6ad0 },
+  map:     { label: 'a city map', color: 0x7ac07a },
+  stash:   { label: 'the med kit stash', color: 0xe05050 },
+};
+const PICKUP_SPOTS = [
+  ['flashlight', 34, 92],
+  ['radio', 6, -26],
+  ['map', -86, 66],
+  ['stash', 92, -86],
+  ['food', 20, 70], ['food', -30, 30], ['food', 66, 20], ['food', -66, -40], ['food', 100, 50], ['food', 30, -100], ['food', -100, 100], ['food', 70, 110],
+  ['water', -20, 100], ['water', 40, 30], ['water', -50, -70], ['water', 90, -20], ['water', -110, -10], ['water', 10, -60], ['water', 110, 100], ['water', -40, 120],
+  ['meds', 50, -50], ['meds', -70, 10], ['meds', 20, -130], ['meds', -120, 60],
+  ['battery', -10, 50], ['battery', 60, 70], ['battery', -90, -110], ['battery', 120, -60], ['battery', 0, 130], ['battery', 80, -120],
+];
+const pickups = [];
+function buildPickups() {
+  PICKUP_SPOTS.forEach(([type, x, z]) => {
+    // nudge out of walls if needed
+    let px = x, pz = z, tries = 0;
+    while (!clearSpot(px, pz) && tries < 30) { px = x + rr(-6, 6); pz = z + rr(-6, 6); tries++; }
+    const info = ITEM_INFO[type];
+    const key = ['flashlight', 'radio', 'map', 'stash'].includes(type);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(key ? 0.6 : 0.38, key ? 0.4 : 0.3, key ? 0.45 : 0.38),
+      new THREE.MeshLambertMaterial({ color: info.color, emissive: info.color, emissiveIntensity: key ? 0.35 : 0.18 }));
+    m.position.set(px, 0.35, pz);
+    scene.add(m);
+    pickups.push({ type, mesh: m, taken: false, key });
+  });
+}
+buildPickups();
+
+// ---------------------------------------------------------------- NPCs & story
+// Story premise: a coordinated cyberattack on grid-control systems plus a switching failure at an MLGW
+// substation cascaded across the Mid-South. A rescue/relief signal is broadcasting from the Pyramid.
+const NPC_DEFS = [
+  { id: 'odessa', name: 'Miss Odessa', shirt: 0x7a4a6a, x: 24, z: 104, trigger: 'start',
+    lines: [
+      "Baby, you look like you ain't slept since the lights quit. Three nights now.",
+      "Whole downtown went dark at once. Transformers popped like firecrackers over on the river side.",
+      "There's a flashlight in that delivery van up the block — door's hanging open. Take it. Night ain't friendly no more.",
+      "And if you find a radio that works, turn it on. Somebody's been talking out by the Pyramid." ] },
+  { id: 'dre', name: 'Dre', shirt: 0x2a2a30, x: -30, z: -20, trigger: 'radio',
+    lines: [
+      "Easy. I ain't here to rob you. Not in daylight, anyway.",
+      "That radio you got? Folks been saying it's a government loop. It ain't. It's live.",
+      "My cousin works line crew for MLGW. Said somebody got into the control system. Computers. Then a substation tripped trying to reroute, and the whole Mid-South went down behind it.",
+      "Looters own the blocks past Beale after dark. You want a map, check the visitor kiosk on Beale. Stay off the street at night." ] },
+  { id: 'junie', name: 'Junie', shirt: 0x3a5a7a, x: -70, z: 50, trigger: 'map',
+    lines: [
+      "You got the map? Good. Look here — somebody marked a red cross on the south side. That's the clinic's med stash.",
+      "My little brother got cut bad on broken glass. We need what's in there.",
+      "Bring it back and I'll tell you what the radio man said about the boats." ] },
+  { id: 'marcus', name: 'Mr. Marcus', shirt: 0x5a4a2a, x: -4, z: 48, trigger: 'stash',
+    lines: [
+      "Thirty-one years driving this trolley up Main. Never seen it this quiet.",
+      "You the one carrying that med stash? Good. Means you listen.",
+      "Listen close: it wasn't no storm. Somebody broke into the grid controls — coordinated, hit more than Memphis. Then the substation on the river side failed switching over, and that was that.",
+      "The signal's coming from the Pyramid. Relief crews staging on the river. Follow the riverfront park west, then north along the bank. I'll walk you far as I can." ] },
+  { id: 'reyes', name: 'Sgt. Reyes', shirt: 0x3a4a3a, x: -160, z: -118, trigger: 'guide',
+    lines: [
+      "Easy, easy. Relief staging. You made it.",
+      "Boats are running folks across to Arkansas, but not till the week's out — bridges are gridlocked and we're short on fuel.",
+      "Hold out. Keep your head down at night, and be back on this bank when the seventh day turns.",
+      "And yeah — it was an attack. Cyber, coordinated. We're still figuring out who. You did good getting here." ] },
+];
+const npcs = [];
+NPC_DEFS.forEach(d => {
+  let x = d.x, z = d.z, t = 0;
+  while (!clearSpot(x, z) && t < 30) { x = d.x + rr(-5, 5); z = d.z + rr(-5, 5); t++; }
+  const mesh = makePerson(d.shirt, 0x25252a);
+  mesh.position.set(x, 0, z);
+  mesh.visible = false;
+  npcs.push(Object.assign({}, d, { mesh, x, z, talked: false, active: false }));
+});
+// Marcus walks with you? Keep simple: he stays put.
+
+const OBJECTIVES = [
+  { id: 'flash', text: 'Find a working flashlight. Miss Odessa is on the corner nearby.' },
+  { id: 'radio', text: 'Find a working radio. Check the stalled trolley on Main St.' },
+  { id: 'map', text: 'Find the city map at the visitor kiosk on Beale St.' },
+  { id: 'stash', text: 'Find the med kit stash marked on the map (south side).' },
+  { id: 'guide', text: 'Meet Mr. Marcus by the trolley on Main St.' },
+  { id: 'pyramid', text: 'Follow the riverfront to the signal at the Pyramid.' },
+  { id: 'survive', text: 'Hold out until the end of Day 7. Stay off the streets at night.' },
+];
+
+// ---------------------------------------------------------------- audio (procedural WebAudio)
+const Audio = {
+  ctx: null, master: null, heartT: 0, stepT: 0, barkT: 5,
+  init() {
+    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    this.ctx = new AC(); this.master = this.ctx.createGain(); this.master.gain.value = 0.6; this.master.connect(this.ctx.destination);
+    // low wind/ambience bed
+    const len = this.ctx.sampleRate * 2, buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    const src = this.ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+    const f = this.ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 300;
+    const g = this.ctx.createGain(); g.gain.value = 0.08;
+    src.connect(f); f.connect(g); g.connect(this.master); src.start();
+  },
+  noise(dur, freq, vol, type) {
+    if (!this.ctx) return;
+    const len = Math.floor(this.ctx.sampleRate * dur), buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const s = this.ctx.createBufferSource(); s.buffer = buf;
+    const f = this.ctx.createBiquadFilter(); f.type = type || 'lowpass'; f.frequency.value = freq;
+    const g = this.ctx.createGain(); g.gain.value = vol;
+    s.connect(f); f.connect(g); g.connect(this.master); s.start();
+  },
+  tone(freq, dur, vol, type, slideTo) {
+    if (!this.ctx) return;
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = type || 'sine'; o.frequency.value = freq;
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, this.ctx.currentTime + dur);
+    g.gain.setValueAtTime(vol, this.ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + dur);
+    o.connect(g); g.connect(this.master); o.start(); o.stop(this.ctx.currentTime + dur + 0.02);
+  },
+  step(run) { this.noise(0.09, run ? 900 : 600, run ? 0.25 : 0.15); },
+  heartbeat() { this.tone(55, 0.12, 0.7); setTimeout(() => this.tone(48, 0.14, 0.5), 160); },
+  bark(dist) { const v = Math.max(0.05, 0.5 - dist / 120); this.tone(420, 0.12, v, 'sawtooth', 180); setTimeout(() => this.tone(380, 0.1, v * 0.7, 'sawtooth', 160), 180); },
+  shout(dist) { const v = Math.max(0.04, 0.4 - dist / 120); this.tone(220, 0.35, v, 'square', 140); },
+  pickup() { this.tone(660, 0.08, 0.25, 'triangle'); setTimeout(() => this.tone(880, 0.1, 0.25, 'triangle'), 80); },
+  radio() { this.noise(0.5, 2500, 0.25, 'bandpass'); setTimeout(() => this.tone(1000, 0.08, 0.15, 'square'), 500); },
+  hurt() { this.tone(120, 0.25, 0.5, 'sawtooth', 60); },
+};
+
+// ---------------------------------------------------------------- input
+const keys = {};
+const input = { joyX: 0, joyY: 0, sprintBtn: false, lookDX: 0, lookDY: 0 };
+const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+if (isTouch) document.getElementById('touch').style.display = 'block';
+
+let camYaw = Math.PI, camPitch = 0.28;
+window.addEventListener('keydown', e => {
+  if (e.repeat) { keys[e.code] = true; return; }
+  keys[e.code] = true;
+  if (state.mode !== 'play') return;
+  if (e.code === 'KeyE' || e.code === 'Space') { e.preventDefault(); interact(); }
+  if (e.code === 'KeyF') toggleFlash();
+  if (e.code === 'KeyT') cycleTimeScale();
+});
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+// mouse / pointer look: drag anywhere not on a control; click locks pointer on desktop
+let drag = null;
+canvas.addEventListener('pointerdown', e => {
+  if (state.mode !== 'play') return;
+  Audio.init();
+  if (dialogue.open) { advanceDialogue(); return; }
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: 0, touch: e.pointerType === 'touch' };
+  if (e.pointerType === 'mouse' && !document.pointerLockElement && canvas.requestPointerLock) {
+    try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (err) {}
+  }
+});
+window.addEventListener('pointermove', e => {
+  if (document.pointerLockElement === canvas) {
+    camYaw -= e.movementX * 0.0025; camPitch += e.movementY * 0.002;
+  } else if (drag && drag.id === e.pointerId) {
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    drag.moved += Math.abs(dx) + Math.abs(dy);
+    camYaw -= dx * 0.005; camPitch += dy * 0.004;
+    drag.x = e.clientX; drag.y = e.clientY;
+  }
+  camPitch = Math.max(-0.15, Math.min(1.1, camPitch));
+});
+window.addEventListener('pointerup', e => {
+  if (drag && drag.id === e.pointerId) {
+    // tap-to-interact: a short tap with little movement, on touch, interacts with whatever is near
+    if (drag.touch && drag.moved < 12 && state.mode === 'play' && !dialogue.open && nearestInteractable()) interact();
+    drag = null;
+  }
+});
+window.addEventListener('pointercancel', () => { drag = null; });
+
+// joystick
+const joy = document.getElementById('joy'), knob = document.getElementById('knob');
+let joyId = null;
+function joyUpdate(e) {
+  const r = joy.getBoundingClientRect();
+  let dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+  const max = r.width / 2 - 10, len = Math.hypot(dx, dy);
+  if (len > max) { dx *= max / len; dy *= max / len; }
+  knob.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+  input.joyX = dx / max; input.joyY = dy / max;
+}
+joy.addEventListener('pointerdown', e => { e.stopPropagation(); Audio.init(); joyId = e.pointerId; joy.setPointerCapture(e.pointerId); joyUpdate(e); });
+joy.addEventListener('pointermove', e => { if (e.pointerId === joyId) joyUpdate(e); });
+function joyEnd(e) { if (e.pointerId === joyId) { joyId = null; input.joyX = input.joyY = 0; knob.style.transform = ''; } }
+joy.addEventListener('pointerup', joyEnd); joy.addEventListener('pointercancel', joyEnd);
+function bindBtn(id, fn, hold) {
+  const el = document.getElementById(id);
+  el.addEventListener('pointerdown', e => {
+    e.stopPropagation(); e.preventDefault(); Audio.init();
+    if (hold) { input.sprintBtn = true; el.classList.add('on'); } else fn();
+  });
+  if (hold) {
+    const off = e => { input.sprintBtn = false; el.classList.remove('on'); };
+    el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off); el.addEventListener('pointerleave', off);
+  }
+}
+bindBtn('btnUse', () => interact());
+bindBtn('btnLight', () => toggleFlash());
+bindBtn('btnSprint', null, true);
+
+// ---------------------------------------------------------------- state
+const state = {
+  mode: 'start', day: 1, hour: 7, timeScaleIdx: 0,
+  health: 100, hunger: 85, thirst: 80, stamina: 100, battery: 0,
+  hasFlashlight: false, flashOn: false,
+  inv: { food: 1, water: 1, meds: 0, battery: 0 },
+  keys: { radio: false, map: false, stash: false },
+  objIdx: 0, storyFlags: {}, night: false, nightCount: 0, elapsed: 0,
+};
+const dialogue = { open: false, queue: [], who: '', after: null };
+
+function resetGame() {
+  Object.assign(state, { mode: 'play', day: 1, hour: 7, timeScaleIdx: 0, health: 100, hunger: 85, thirst: 80, stamina: 100, battery: 0,
+    hasFlashlight: false, flashOn: false, inv: { food: 1, water: 1, meds: 0, battery: 0 }, keys: { radio: false, map: false, stash: false },
+    objIdx: 0, storyFlags: {}, night: false, nightCount: 0, elapsed: 0 });
+  player.position.set(4, 0, 100); player.rotation.y = 0;
+  camYaw = Math.PI; camPitch = 0.28;
+  pickups.forEach(p => { p.taken = false; p.mesh.visible = true; });
+  npcs.forEach(n => { n.talked = false; n.active = n.trigger === 'start'; n.mesh.visible = n.active; });
+  clearThreats(); lastNightState = false;
+  dialogue.open = false; dialogue.queue = []; document.getElementById('dialogue').style.display = 'none';
+  document.getElementById('start').classList.remove('show');
+  document.getElementById('end').classList.remove('show');
+  setObjective(0);
+  toast('Day 1, 7:00 AM. Find a working flashlight.', 4);
+}
+document.getElementById('btnStart').addEventListener('click', () => { Audio.init(); resetGame(); });
+document.getElementById('btnRestart').addEventListener('click', () => { Audio.init(); resetGame(); });
+
+// ---------------------------------------------------------------- UI helpers
+const $ = id => document.getElementById(id);
+let toastTimer = 0;
+function toast(msg, secs) { const t = $('toast'); t.textContent = msg; t.style.display = 'block'; toastTimer = secs || 3; }
+function setObjective(i) { state.objIdx = i; $('objText').textContent = OBJECTIVES[i].text; }
+function showDialogue(who, lines, after) {
+  dialogue.open = true; dialogue.who = who; dialogue.queue = lines.slice(); dialogue.after = after || null;
+  $('dialogue').style.display = 'block'; $('dlgWho').textContent = who; $('dlgLine').textContent = dialogue.queue.shift();
+}
+function advanceDialogue() {
+  if (!dialogue.open) return;
+  if (dialogue.queue.length) { $('dlgLine').textContent = dialogue.queue.shift(); return; }
+  dialogue.open = false; $('dialogue').style.display = 'none';
+  const a = dialogue.after; dialogue.after = null; if (a) a();
+}
+$('dialogue').addEventListener('pointerdown', e => { e.stopPropagation(); advanceDialogue(); });
+
+function toggleFlash() {
+  if (state.mode !== 'play') return;
+  if (!state.hasFlashlight) { toast("Your flashlight is dead. Find one that works.", 2.5); return; }
+  if (state.battery <= 0 && !state.flashOn) { toast('The batteries are dead.', 2); return; }
+  state.flashOn = !state.flashOn;
+  $('btnLight').classList.toggle('on', state.flashOn);
+}
+function cycleTimeScale() {
+  state.timeScaleIdx = (state.timeScaleIdx + 1) % DEBUG_TIME_SCALES.length;
+  toast('Debug time scale: x' + DEBUG_TIME_SCALES[state.timeScaleIdx], 2);
+}
+
+// ---------------------------------------------------------------- interaction
+function nearestInteractable() {
+  let best = null, bd = 3.0;
+  pickups.forEach(p => {
+    if (p.taken) return;
+    const d = Math.hypot(p.mesh.position.x - player.position.x, p.mesh.position.z - player.position.z);
+    if (d < bd) { bd = d; best = { kind: 'pickup', ref: p, d }; }
+  });
+  npcs.forEach(n => {
+    if (!n.active) return;
+    const d = Math.hypot(n.mesh.position.x - player.position.x, n.mesh.position.z - player.position.z);
+    if (d < bd + 0.5) { bd = d; best = { kind: 'npc', ref: n, d }; }
+  });
+  return best;
+}
+function interact() {
+  if (state.mode !== 'play') return;
+  if (dialogue.open) { advanceDialogue(); return; }
+  const it = nearestInteractable();
+  if (!it) {
+    // quick-use supplies if nothing nearby
+    if (state.inv.meds > 0 && state.health < 70) { state.inv.meds--; state.health = Math.min(100, state.health + 35); toast('Used first aid. +35 health'); Audio.pickup(); }
+    else if (state.inv.food > 0 && state.hunger < 50) { state.inv.food--; state.hunger = Math.min(100, state.hunger + 30); toast('Ate canned food.'); Audio.pickup(); }
+    else if (state.inv.water > 0 && state.thirst < 50) { state.inv.water--; state.thirst = Math.min(100, state.thirst + 35); toast('Drank water.'); Audio.pickup(); }
+    return;
+  }
+  if (it.kind === 'npc') return talkTo(it.ref);
+  takePickup(it.ref);
+}
+function takePickup(p) {
+  p.taken = true; p.mesh.visible = false; Audio.pickup();
+  const t = p.type;
+  if (t === 'food') { state.inv.food++; toast('Picked up canned food.'); }
+  else if (t === 'water') { state.inv.water++; toast('Picked up bottled water.'); }
+  else if (t === 'meds') { state.inv.meds++; toast('Picked up first aid.'); }
+  else if (t === 'battery') { state.inv.battery++; if (state.hasFlashlight) { state.battery = Math.min(100, state.battery + 50); state.inv.battery--; toast('Swapped in fresh batteries.'); } else toast('Picked up batteries.'); }
+  else if (t === 'flashlight') {
+    state.hasFlashlight = true; state.battery = Math.min(100, 60 + state.inv.battery * 40); state.inv.battery = 0;
+    toast('Found a working flashlight. Press F (or LIGHT) to switch it on.', 4);
+    if (state.objIdx === 0) setObjective(1);
+  }
+  else if (t === 'radio') {
+    state.keys.radio = true; Audio.radio();
+    if (state.objIdx <= 1) setObjective(2);
+    activateNpc('dre');
+    showDialogue('Radio — 91.1 FM', [
+      "...zzzt... —peat, this is relief staging at the Pyramid. Boats are coming. Hold on till the end of the week...",
+      "...not a storm. Say again, this was not weather. Grid control systems were hit, coordinated, across three states...",
+      "...if you can move in daylight, head for the river. Bring water. Stay inside after dark... zzzt...",
+    ]);
+  }
+  else if (t === 'map') {
+    state.keys.map = true;
+    if (state.objIdx <= 2) setObjective(3);
+    activateNpc('junie');
+    showDialogue('City map', ['A folded downtown map. Someone drew a red cross on the south side, past the rail line, and wrote: CLINIC STASH.']);
+  }
+  else if (t === 'stash') {
+    state.keys.stash = true;
+    state.inv.meds += 3;
+    if (state.objIdx <= 3) setObjective(4);
+    activateNpc('marcus');
+    showDialogue('Med kit stash', ['A duffel of bandages, antibiotics, and sealed kits hidden under a clinic gurney. You take it. Junie and the others need this — and Mr. Marcus is waiting by the trolley on Main.']);
+  }
+}
+function activateNpc(id) { const n = npcs.find(n => n.id === id); if (n) { n.active = true; n.mesh.visible = true; } }
+function talkTo(n) {
+  const lines = n.lines.slice();
+  n.talked = true;
+  let after = null;
+  if (n.id === 'junie' && state.keys.stash && !state.storyFlags.junieDone) {
+    state.storyFlags.junieDone = true;
+    lines.push("You brought it. Lord. Thank you.", "Radio man said the boats leave from the Pyramid side. Go see Mr. Marcus on Main — he knows the riverfront.");
+  }
+  if (n.id === 'marcus') { after = () => { if (state.objIdx === 4) setObjective(5); }; }
+  if (n.id === 'reyes') { after = () => { state.storyFlags.reachedPyramid = true; if (state.objIdx === 5) setObjective(6); }; }
+  showDialogue(n.name, lines, after);
+}
+
+// ---------------------------------------------------------------- threats
+const threats = [];
+function clearThreats() { threats.forEach(t => scene.remove(t.mesh)); threats.length = 0; }
+function spawnNightThreats() {
+  clearThreats();
+  const night = state.nightCount; // 1..7
+  const count = Math.min(2 + night, 9);
+  for (let i = 0; i < count; i++) {
+    const dog = rnd() < 0.45;
+    let x, z, tries = 0;
+    do {
+      const a = rnd() * Math.PI * 2, r = rr(35, 70);
+      x = player.position.x + Math.cos(a) * r; z = player.position.z + Math.sin(a) * r; tries++;
+    } while (!clearSpot(x, z) && tries < 20);
+    const mesh = dog ? makeDog() : makePerson(0x1c1c22, 0x15151a, 0x6a4a36);
+    mesh.position.set(x, 0.0, z);
+    threats.push({ mesh, dog, x, z, speed: dog ? 4.6 : 3.6, aggro: dog ? 22 : 17, hitCd: 0, wanderA: rnd() * 6.28, wanderT: 0, stepT: 0 });
+  }
+  toast('Night ' + night + '. ' + count + ' threats are out there. Keep quiet, keep moving.', 4);
+}
+function updateThreats(dt) {
+  const px = player.position.x, pz = player.position.z;
+  let nearest = 1e9;
+  threats.forEach(t => {
+    const dx = px - t.mesh.position.x, dz = pz - t.mesh.position.z;
+    const d = Math.hypot(dx, dz);
+    nearest = Math.min(nearest, d);
+    let mx = 0, mz = 0;
+    const seesLight = state.flashOn && d < t.aggro * 1.6;
+    if (d < t.aggro || seesLight) {
+      mx = dx / d * t.speed; mz = dz / d * t.speed;
+      t.chasing = true;
+    } else {
+      t.chasing = false;
+      t.wanderT -= dt;
+      if (t.wanderT <= 0) { t.wanderA = rnd() * 6.28; t.wanderT = rr(2, 5); }
+      mx = Math.cos(t.wanderA) * 1.2; mz = Math.sin(t.wanderA) * 1.2;
+    }
+    moveWithCollision(t.mesh, mx * dt, mz * dt, 0.4);
+    if (mx || mz) t.mesh.rotation.y = Math.atan2(mx, mz);
+    // attack
+    t.hitCd -= dt;
+    if (d < 1.3 && t.hitCd <= 0) {
+      t.hitCd = 1.1;
+      state.health -= t.dog ? 7 : 10;
+      Audio.hurt(); flashDamage();
+      // knock back
+      moveWithCollision(player, -dx / d * 0.8, -dz / d * 0.8);
+    }
+    // footstep sounds when chasing nearby
+    if (t.chasing && d < 30) {
+      t.stepT -= dt;
+      if (t.stepT <= 0) { t.stepT = 0.38; Audio.noise(0.06, 500, Math.max(0.03, 0.3 - d / 100)); }
+    }
+  });
+  return nearest;
+}
+
+// ---------------------------------------------------------------- damage fx
+let dmgT = 0;
+function flashDamage() { dmgT = 0.35; }
+
+// ---------------------------------------------------------------- day/night lighting
+const daySky = new THREE.Color(0x8e9aa6), duskSky = new THREE.Color(0x5a4a48), nightSky = new THREE.Color(0x04060a);
+function daylightFactor(h) {
+  // 0 at night, 1 midday; smooth dawn 5.5-7.5, dusk 18-20.5
+  if (h >= 7.5 && h <= 18) return 1;
+  if (h > 18 && h < 20.5) return 1 - (h - 18) / 2.5;
+  if (h >= 5.5 && h < 7.5) return (h - 5.5) / 2;
+  return 0;
+}
+function updateLighting() {
+  const h = state.hour;
+  const f = daylightFactor(h);
+  const dusk = (h > 17.5 && h < 20.5) || (h > 5.5 && h < 7.5);
+  const sky = nightSky.clone().lerp(daySky, f);
+  if (dusk) sky.lerp(duskSky, 0.35 * (1 - Math.abs(f - 0.5) * 2) + 0.1);
+  scene.background = sky;
+  scene.fog.color.copy(sky);
+  scene.fog.near = 25 + 60 * f;
+  scene.fog.far = 110 + 260 * f;
+  hemi.intensity = 0.06 + 0.75 * f;
+  sun.intensity = 0.02 + 0.95 * f;
+  const ang = (h - 6) / 12 * Math.PI;
+  sun.position.set(Math.cos(ang) * 100, Math.max(10, Math.sin(ang) * 120), 40);
+  const on = state.flashOn && state.hasFlashlight && state.battery > 0;
+  flash.intensity = on ? 7 : 0;
+  flashGlow.intensity = on ? 2.6 : 0;
+  const fx = Math.sin(player.rotation.y), fz = Math.cos(player.rotation.y);
+  // Spotlight kept for the cone; a forward point light carries most of the beam (reliable across GPUs).
+  flash.position.set(player.position.x, 1.6, player.position.z);
+  flashTarget.position.set(player.position.x + fx * 10, 0.4, player.position.z + fz * 10);
+  flashGlow.position.set(player.position.x + fx * 5, 1.8, player.position.z + fz * 5);
+  flashGlow.distance = 26;
+}
+function isNightHour(h) { return h >= NIGHT_START || h < NIGHT_END; }
+
+// ---------------------------------------------------------------- update
+let walkPhase = 0, lastNightState = false;
+function update(dt) {
+  if (state.mode !== 'play') return;
+  state.elapsed += dt;
+  const paused = dialogue.open;
+  const ts = DEBUG_TIME_SCALES[state.timeScaleIdx];
+
+  // time
+  if (!paused) {
+    state.hour += dt * ts / REAL_SECONDS_PER_GAME_HOUR;
+    if (state.hour >= 24) { state.hour -= 24; state.day++; if (state.day >= WIN_DAY) return win(); }
+  }
+  const night = isNightHour(state.hour);
+  if (night && !lastNightState) { state.nightCount++; spawnNightThreats(); }
+  if (!night && lastNightState) { clearThreats(); toast('Dawn. Day ' + state.day + '. The streets are quiet again.', 3.5); }
+  lastNightState = night; state.night = night;
+
+  // movement
+  let ix = 0, iz = 0;
+  if (!paused) {
+    if (keys.KeyW || keys.ArrowUp) iz += 1;
+    if (keys.KeyS || keys.ArrowDown) iz -= 1;
+    if (keys.KeyA || keys.ArrowLeft) ix -= 1;
+    if (keys.KeyD || keys.ArrowRight) ix += 1;
+    ix += input.joyX; iz -= input.joyY;
+  }
+  const mag = Math.min(1, Math.hypot(ix, iz));
+  const wantSprint = (keys.ShiftLeft || keys.ShiftRight || input.sprintBtn) && mag > 0.1;
+  const sprint = wantSprint && state.stamina > 2;
+  const speed = (sprint ? 7.2 : 3.8) * mag;
+  let moving = false;
+  if (mag > 0.05) {
+    // camera-relative: forward is away from camera
+    const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
+    const rx = -fz, rz = fx; // right-hand? compute properly below
+    // screen right = forward rotated -90deg around Y: (fx, fz) -> (-fz, fx)
+    const rgtX = -fz, rgtZ = fx;
+    const nx = ix / Math.max(1, Math.hypot(ix, iz)), nz = iz / Math.max(1, Math.hypot(ix, iz));
+    const dx = (fx * nz + rgtX * nx) * speed * dt, dz = (fz * nz + rgtZ * nx) * speed * dt;
+    moveWithCollision(player, dx, dz);
+    const targetRot = Math.atan2(dx, dz);
+    let diff = targetRot - player.rotation.y;
+    while (diff > Math.PI) diff -= Math.PI * 2; while (diff < -Math.PI) diff += Math.PI * 2;
+    player.rotation.y += diff * Math.min(1, dt * 12);
+    moving = true;
+    walkPhase += dt * (sprint ? 14 : 9);
+    Audio.stepT -= dt;
+    if (Audio.stepT <= 0) { Audio.stepT = sprint ? 0.3 : 0.48; Audio.step(sprint); }
+  }
+  const sw = moving ? Math.sin(walkPhase) * 0.6 : 0;
+  player.userData.armL.rotation.x = sw; player.userData.armR.rotation.x = -sw;
+  player.position.y = moving ? Math.abs(Math.sin(walkPhase)) * 0.05 : 0;
+
+  // stamina
+  if (sprint && moving) state.stamina = Math.max(0, state.stamina - 22 * dt);
+  else state.stamina = Math.min(100, state.stamina + 12 * dt);
+
+  // survival drain: per game hour
+  if (!paused) {
+    const gh = dt * ts / REAL_SECONDS_PER_GAME_HOUR;
+    state.hunger = Math.max(0, state.hunger - 3.2 * gh);
+    state.thirst = Math.max(0, state.thirst - 4.5 * gh);
+    if (state.hunger <= 0) state.health -= 1.2 * gh * 4;
+    if (state.thirst <= 0) state.health -= 1.8 * gh * 4;
+    if (state.hunger > 40 && state.thirst > 40 && state.health > 0 && state.health < 100) state.health = Math.min(100, state.health + 0.6 * gh);
+    if (state.flashOn && state.hasFlashlight) {
+      state.battery -= dt * 0.45 * Math.max(1, ts > 1 ? 1 : 1); // ~3.7 min of light per full charge (real time)
+      if (state.battery <= 0) { state.battery = 0; state.flashOn = false; $('btnLight').classList.remove('on'); toast('The flashlight died.', 2.5); }
+    }
+  }
+
+  // pickups bob
+  pickups.forEach(p => { if (!p.taken) { p.mesh.rotation.y += dt * 1.5; p.mesh.position.y = 0.35 + Math.sin(state.elapsed * 2 + p.mesh.position.x) * 0.08; } });
+
+  // story proximity: reaching the Pyramid bank
+  if (state.objIdx === 5) {
+    const r = npcs.find(n => n.id === 'reyes');
+    if (!r.active && Math.hypot(player.position.x - r.x, player.position.z - r.z) < 40) { r.active = true; r.mesh.visible = true; toast('Someone is waving you down by the Pyramid.', 3); }
+  }
+  // Junie delivery reminder
+  npcs.forEach(n => { if (n.active) n.mesh.lookAt(player.position.x, 0, player.position.z); });
+
+  // threats
+  let nearest = 1e9;
+  if (night && !paused) nearest = updateThreats(dt);
+  if (night) {
+    Audio.barkT -= dt;
+    if (Audio.barkT <= 0) { Audio.barkT = rr(6, 14); const t = threats[Math.floor(rnd() * threats.length)]; if (t) { const d = t.mesh.position.distanceTo(player.position); t.dog ? Audio.bark(d) : Audio.shout(d); } }
+    if (nearest < 16) {
+      Audio.heartT -= dt;
+      if (Audio.heartT <= 0) { Audio.heartT = 0.5 + nearest / 16 * 0.6; Audio.heartbeat(); }
+    }
+  }
+
+  if (state.health <= 0) return lose(state.hunger <= 0 ? 'starve' : state.thirst <= 0 ? 'dehydrate' : 'hurt');
+
+  // camera
+  updateCamera(dt);
+  updateLighting();
+  updateHUD();
+
+  if (toastTimer > 0) { toastTimer -= dt; if (toastTimer <= 0) $('toast').style.display = 'none'; }
+  if (dmgT > 0) { dmgT -= dt; $('dmg').style.boxShadow = 'inset 0 0 120px 40px rgba(160,0,0,' + Math.max(0, dmgT / 0.35) * 0.7 + ')'; }
+  else $('dmg').style.boxShadow = 'inset 0 0 120px 40px rgba(160,0,0,0)';
+
+  // prompt
+  const pr = $('prompt');
+  if (!dialogue.open) {
+    const it = nearestInteractable();
+    if (it) {
+      pr.style.display = 'block';
+      pr.textContent = it.kind === 'npc' ? (isTouch ? 'Tap to talk to ' : 'E — Talk to ') + it.ref.name
+        : (isTouch ? 'Tap to pick up ' : 'E — Pick up ') + ITEM_INFO[it.ref.type].label;
+    } else pr.style.display = 'none';
+  } else pr.style.display = 'none';
+}
+
+const camPos = new THREE.Vector3();
+function updateCamera(dt) {
+  const dist = 5.2;
+  const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
+  const rgtX = -fz, rgtZ = fx;
+  const horiz = Math.cos(camPitch) * dist, vert = 1.6 + Math.sin(camPitch) * dist + 0.8;
+  let cx = player.position.x - fx * horiz + rgtX * 0.7;
+  let cz = player.position.z - fz * horiz + rgtZ * 0.7;
+  // pull camera in if inside a building
+  for (let s = 1; s >= 0.25; s -= 0.15) {
+    const tx = player.position.x - fx * horiz * s + rgtX * 0.7 * s;
+    const tz = player.position.z - fz * horiz * s + rgtZ * 0.7 * s;
+    if (!blocked(tx, tz, 0.3)) { cx = tx; cz = tz; break; }
+  }
+  camPos.set(cx, vert, cz);
+  camera.position.lerp(camPos, Math.min(1, dt * 10));
+  camera.lookAt(player.position.x + rgtX * 0.6, 1.5, player.position.z + rgtZ * 0.6);
+}
+
+function fmtTime(h) {
+  const hh = Math.floor(h), mm = Math.floor((h - hh) * 60);
+  return String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
+}
+function updateHUD() {
+  $('bHealth').style.width = state.health + '%';
+  $('bHunger').style.width = state.hunger + '%';
+  $('bThirst').style.width = state.thirst + '%';
+  $('bStamina').style.width = state.stamina + '%';
+  $('bBatt').style.width = (state.hasFlashlight ? state.battery : 0) + '%';
+  $('dayLbl').textContent = 'DAY ' + Math.min(state.day, 7) + ' / 7';
+  $('timeLbl').textContent = fmtTime(state.hour);
+  const h = state.hour;
+  $('phaseLbl').textContent = (state.night ? 'Night — danger' : h < 11 ? 'Morning' : h < 17 ? 'Afternoon' : 'Evening') +
+    (state.timeScaleIdx ? '  [x' + DEBUG_TIME_SCALES[state.timeScaleIdx] + ']' : '');
+  $('inv').textContent = 'Food ' + state.inv.food + ' · Water ' + state.inv.water + ' · Meds ' + state.inv.meds + ' · Batt ' + state.inv.battery +
+    (state.hasFlashlight ? '' : ' · No light') + (state.keys.radio ? ' · Radio' : '') + (state.keys.map ? ' · Map' : '') + (state.keys.stash ? ' · Stash' : '');
+}
+
+function win() {
+  state.mode = 'end'; clearThreats();
+  $('endTitle').textContent = 'YOU SURVIVED';
+  $('endText').textContent = 'Seven days in the dark. On the morning of the eighth, boats come up the river from the Pyramid landing.' +
+    (state.storyFlags.reachedPyramid ? ' Sgt. Reyes kept her word.' : ' You never made it to the signal at the Pyramid, but you made it through.') +
+    ' The grid is still down, but you are alive.';
+  $('end').classList.add('show');
+}
+function lose(reason) {
+  state.mode = 'end'; state.health = 0;
+  $('endTitle').textContent = 'LIGHTS OUT';
+  $('endText').textContent = reason === 'starve' ? 'Hunger took you on Day ' + state.day + '. Downtown Memphis keeps its dark.'
+    : reason === 'dehydrate' ? 'You ran out of water on Day ' + state.day + '. The river was right there.'
+    : 'You went down on Day ' + state.day + (state.night ? ', in the night.' : '.');
+  $('end').classList.add('show');
+}
+
+// ---------------------------------------------------------------- boot
+player.position.set(4, 0, 100);
+camera.position.set(4, 5, 95);
+updateLighting();
+updateHUD();
+$('objText').textContent = OBJECTIVES[0].text;
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  try { update(dt); } catch (e) { $('err').textContent = 'Error: ' + e.message; console.error(e); }
+  renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+// debug/testing hook
+window.BLACKOUT = { state, player, pickups, npcs, threats, REAL_SECONDS_PER_GAME_HOUR, resetGame, camera };
+})();
+</script>
+</body>
+</html>
