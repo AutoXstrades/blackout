@@ -430,7 +430,7 @@ const LANDMARK_WHITE = { 'w568802803': 1, 'w478487360': 1, 'w467090985': 1 };
 function damageOf(b) {
   const h = hashStr(b.id);
   if ((h % 100) >= 50) return 'none';
-  return ['stump', 'shear', 'burn', 'lean'][(h >> 4) % 4];
+  return ['stump', 'shear', 'burn', 'lean'][(h >>> 4) % 4];
 }
 
 function pushTri(arr, p, n, uv) {
@@ -834,7 +834,7 @@ function buildAfterworld(list) {
         if (pip(mx + nx * 0.6, mz + nz * 0.6, pts)) { nx = -nx; nz = -nz; }
         const x = mx + nx * (1.4 + (i % 3) * 0.7), z = mz + nz * (1.4 + (i % 3) * 0.7);
         if (nearProtected(x, z)) continue;
-        rubble.push([x, z, (hsh + i) % 6, 0.6 + (i % 3) * 0.25]);
+        rubble.push([x, z, (hsh + i) % 6, 1.15 + (i % 3) * 0.45]);
         if (i % 2 === 0) rebar.push([x + 0.4, z - 0.3, visH > 8 ? 2.4 : 1.6, ((hsh + i) % 5) * 0.2]);
       }
     }
@@ -1060,7 +1060,7 @@ function buildStreetProps() {
       if (cityPolys.some(p => hitsPoly(x, z, 2.6, p))) continue;
       const ang = Math.atan2(bx - ax, bz - az);
       makeCarGeos().forEach((g, idx) => {
-        const gg = g.clone(); gg.rotateY(ang); gg.translate(x, 0.05, z);
+        const gg = g.clone(); gg.rotateY(ang); if (placed % 3 === 0) gg.rotateZ(0.28); if (placed % 4 === 1) gg.rotateX(0.18); gg.translate(x, 0.05, z);
         paintGeo(gg, idx >= 3 ? 0x111214 : carColors[placed % carColors.length]);
         carParts.push(gg);
       });
