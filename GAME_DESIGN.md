@@ -46,6 +46,21 @@ Day 1 loop only. Later interiors and the older story chain are still in the code
 - Sleeping in the bed is allowed after 18:00, or once the Day 1 store flashlight is found. Sleep fades to 06:00 the next day and saves to localStorage: stats, inventory, stash, day, story flags, and position (hideout).
 - The start screen offers Continue when a save exists, and New Game.
 
+
+## Art direction
+
+The real OpenStreetMap layout stays: the downtown street grid, building footprints, and positions are unchanged. The city is restyled as a cyberpunk / futuristic post-collapse afterworld. Facades are our own stylized surfaces, not copies of real buildings.
+
+About half of the buildings are damaged, chosen deterministically from the building id (129 of 245 in this build). Damage types are collapsed stumps with jagged tops and exposed floor slabs, sheared towers, burned-out blackened shells, and leaning or partially toppled sections. Rubble and rebar sit at the bases. A few burned buildings have smoke plumes. Rubble is visual and does not add collision, so routes to the hideout, Blues City General Store, and the later interiors stay passable.
+
+The cyberpunk layer adds dead holographic billboard frames on tall towers, rooftop antenna arrays, dishes, and crown panels, thin neon edge tubes, and a few magenta and cyan tubes that still flicker on emergency batteries. Cables sag between tall buildings, vines climb some walls, and drone wreckage sits in the streets.
+
+Palette: cold blue-gray concrete, dark glass, rust, with sparse magenta, cyan, and amber emissive accents. Night stays dark, and the flashlight is the main light.
+
+Landmarks are stylized shape and height references only. Tall towers are raised where the OSM height was low: the 100 North Main style tower (First Tennessee Bank Building), One Commerce Square, the Exchange Building, and the Tower at Peabody Place. FedExForum is a rounded arena, partly collapsed. The Mobility Center carries a brutalist grid raised on columns.
+
+Day sky is a sickly yellow-green haze. Night sky is dark with a faint orange glow on the horizon from distant fires. Ash and dust drift through the streets.
+
 ## Survival stats
 
 | Stat | Behavior |

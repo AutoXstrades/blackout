@@ -414,9 +414,24 @@ function buildingStyle(b) {
   if (b.h >= 18) return (h % 3 === 0) ? 'stone' : 'concrete';
   return (h % 5 === 0) ? 'stone' : 'brick';
 }
-const BRICK_TINTS = [0xc46a52, 0xa8543e, 0x8e4a38, 0xb56a48, 0xc4a07a, 0x9a6a52, 0x7a4034];
-const CONC_TINTS = [0xd0cbc2, 0xb7b2a8, 0xc4b8a4, 0xa8a49c, 0xd6d0c4];
-const GLASS_TINTS = [0xb8c8d8, 0xa8b8c4, 0xc4d0d8, 0x9aafc0];
+const BRICK_TINTS = [0x6a534c, 0x5c463e, 0x6e5648, 0x4e4542, 0x74584a, 0x564840];
+const CONC_TINTS = [0x8e9aa4, 0x7c8892, 0x9aa6ae, 0x6e7a84, 0xa4aeb4];
+const GLASS_TINTS = [0x6a7c8c, 0x546878, 0x708494, 0x4a5c6c];
+const HEIGHT_BUMP = {
+  'w568802803': 148, // 100 North Main style white tower, ~37 floors
+  'w478487384': 132, // One Commerce Square
+  'w467090985': 112, // Exchange Building
+  'w478487360': 98,  // Tower at Peabody Place
+  'w478492549': 78,
+  'w478487368': 72,
+  'w25123704': 34,   // FedExForum arena
+};
+const LANDMARK_WHITE = { 'w568802803': 1, 'w478487360': 1, 'w467090985': 1 };
+function damageOf(b) {
+  const h = hashStr(b.id);
+  if ((h % 100) >= 50) return 'none';
+  return ['stump', 'shear', 'burn', 'lean'][(h >> 4) % 4];
+}
 
 function pushTri(arr, p, n, uv) {
   arr.p.push(p[0], p[1], p[2]); arr.n.push(n[0], n[1], n[2]); arr.uv.push(uv[0], uv[1]);
@@ -466,11 +481,24 @@ function buildCity() {
   const units = [];
   const store = [];
   const awnings = [];
+  const damageInfo = [];
   OSM_BUILDINGS.forEach(b => {
+    if (HEIGHT_BUMP[b.id]) b.h = HEIGHT_BUMP[b.id];
     const pts = flatPairs(b.p);
-    const style = buildingStyle(b);
+    let style = buildingStyle(b);
     const hsh = hashStr(b.id);
-    const tint = style === 'brick' ? BRICK_TINTS[hsh % BRICK_TINTS.length] : style === 'glass' ? GLASS_TINTS[hsh % GLASS_TINTS.length] : CONC_TINTS[hsh % CONC_TINTS.length];
+    const dmg = damageOf(b);
+    const fullH = b.h;
+    let visH = b.h;
+    if (dmg === 'stump') visH = Math.max(3.2, b.h * (0.28 + ((hsh >> 6) % 20) / 100));
+    const lean = dmg === 'lean' ? 0.08 + ((hsh >> 5) % 8) / 100 : 0;
+    const leanAng = ((hsh >> 2) % 628) / 100;
+    if (LANDMARK_WHITE[b.id]) style = 'concrete';
+    if (b.id === 'w25123704') style = 'concrete';
+    let tint = style === 'brick' ? BRICK_TINTS[hsh % BRICK_TINTS.length] : style === 'glass' ? GLASS_TINTS[hsh % GLASS_TINTS.length] : CONC_TINTS[hsh % CONC_TINTS.length];
+    if (LANDMARK_WHITE[b.id]) tint = 0xd5dbe0;
+    if (dmg === 'burn') tint = 0x2a2422;
+    if (b.id === 'w25123704') tint = 0x6a7278;
     const tileW = style === 'glass' ? 3.0 : 3.2;
     const tileH = style === 'glass' ? 3.2 : 3.4;
     const rings = [pts].concat(b.holes ? b.holes.map(flatPairs) : []);
@@ -486,12 +514,13 @@ function buildCity() {
         const mx = (a[0] + c[0]) / 2, mz = (a[1] + c[1]) / 2;
         if (pip(mx + nnx * 0.4, mz + nnz * 0.4, pts) && ring === pts) { nnx = -nnx; nnz = -nnz; }
         const u0 = dist / tileW, u1 = (dist + L) / tileW;
-        const v0 = 0, v1 = b.h / tileH;
+        const v0 = 0, v1 = visH / tileH;
+        const lx = Math.cos(leanAng) * lean * visH, lz = Math.sin(leanAng) * lean * visH;
         const quad = [
           [a[0], 0, a[1], u0, v0],
           [c[0], 0, c[1], u1, v0],
-          [c[0], b.h, c[1], u1, v1],
-          [a[0], b.h, a[1], u0, v1],
+          [c[0] + lx, visH, c[1] + lz, u1, v1],
+          [a[0] + lx, visH, a[1] + lz, u0, v1],
         ];
         const idx = [0, 1, 2, 0, 2, 3];
         const bucket = walls[style];
@@ -503,7 +532,7 @@ function buildCity() {
         const px = (a[0] + c[0]) / 2, pz = (a[1] + c[1]) / 2;
         const pg = new THREE.BoxGeometry(0.32, 0.55, L + 0.2);
         pg.rotateY(Math.atan2(dx, dz));
-        pg.translate(px, b.h + 0.22, pz);
+        pg.translate(px + Math.cos(leanAng) * lean * visH, visH + 0.22, pz + Math.sin(leanAng) * lean * visH);
         paintGeo(pg, style === 'glass' ? 0x8a9098 : 0x6e675e);
         trim.push(pg);
 
@@ -529,7 +558,7 @@ function buildCity() {
     // roof from extrude caps
     const shape = new THREE.Shape(pts.map(p => new THREE.Vector2(p[0], -p[1])));
     if (b.holes) b.holes.forEach(hh => { const hp = flatPairs(hh); shape.holes.push(new THREE.Path(hp.map(p => new THREE.Vector2(p[0], -p[1])))); });
-    const eg = new THREE.ExtrudeGeometry(shape, { depth: b.h, bevelEnabled: false });
+    const eg = new THREE.ExtrudeGeometry(shape, { depth: visH, bevelEnabled: false });
     eg.rotateX(-Math.PI / 2);
     const ng = eg.index ? eg.toNonIndexed() : eg;
     const pos = ng.attributes.position, nor = ng.attributes.normal;
@@ -551,17 +580,18 @@ function buildCity() {
       roofs.push(rg);
     }
 
-    const poly = Object.assign({ pts, h: b.h, name: b.n, id: b.id }, polyBounds(pts));
+    const poly = Object.assign({ pts, h: fullH, visH, dmg, name: b.n, id: b.id }, polyBounds(pts));
+    damageInfo.push(poly);
     cityPolys.push(poly); buildingIndex[b.id] = poly;
 
     // rooftop unit / tank
     const cx = (poly.minX + poly.maxX) / 2, cz = (poly.minZ + poly.maxZ) / 2;
     if (pip(cx, cz, pts) && (poly.maxX - poly.minX) > 10 && (poly.maxZ - poly.minZ) > 10) {
       if (hsh % 3 === 0) {
-        const ug = new THREE.BoxGeometry(2.2, 1.3, 1.6); ug.translate(cx, b.h + 0.65, cz); paintGeo(ug, 0x6a6e72); units.push(ug);
+        const ug = new THREE.BoxGeometry(2.2, 1.3, 1.6); ug.translate(cx, visH + 0.65, cz); paintGeo(ug, 0x6a6e72); units.push(ug);
       } else if (hsh % 7 === 0) {
-        const tg = new THREE.CylinderGeometry(1.3, 1.3, 2.4, 10); tg.translate(cx + 2, b.h + 2.4, cz); paintGeo(tg, 0x5a4638); units.push(tg);
-        const lg = new THREE.CylinderGeometry(0.12, 0.12, 1.4, 6); lg.translate(cx + 2, b.h + 0.7, cz); paintGeo(lg, 0x333); units.push(lg);
+        const tg = new THREE.CylinderGeometry(1.3, 1.3, 2.4, 10); tg.translate(cx + 2, visH + 2.4, cz); paintGeo(tg, 0x5a4638); units.push(tg);
+        const lg = new THREE.CylinderGeometry(0.12, 0.12, 1.4, 6); lg.translate(cx + 2, visH + 0.7, cz); paintGeo(lg, 0x333); units.push(lg);
       }
     }
   });
@@ -594,6 +624,9 @@ function buildCity() {
   if (units.length) city.add(new THREE.Mesh(mergeAttr(units), stdMat(0xffffff, { vertexColors: true, roughness: 0.7, metalness: 0.2 })));
   if (store.length) city.add(new THREE.Mesh(mergeAttr(store), stdMat(0xffffff, { vertexColors: true, roughness: 0.2, metalness: 0.3 })));
   if (awnings.length) city.add(new THREE.Mesh(mergeAttr(awnings), stdMat(0xffffff, { vertexColors: true, roughness: 0.8 })));
+
+  buildAfterworld(damageInfo);
+
 
   // roads, sidewalks, markings
   const street = [], minor = [], walks = [], marks = [], crosses = [];
@@ -732,6 +765,281 @@ function makeCarGeos() {
     const w = new THREE.CylinderGeometry(0.32, 0.32, 0.22, 8); w.rotateZ(Math.PI / 2); w.translate(x, 0.32, z); parts.push(w);
   });
   return parts;
+}
+
+
+const flickerMats = [];
+function buildAfterworld(list) {
+  const rubble = [];
+  const rebar = [];
+  const slabs = [];
+  const neon = [];
+  const addons = [];
+  const vines = [];
+  const smoke = [];
+  const cables = [];
+  const tall = [];
+  let damaged = 0;
+  list.forEach(b => {
+    const hsh = hashStr(b.id);
+    const pts = b.pts;
+    const cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
+    const visH = b.visH;
+    if (b.dmg !== 'none') damaged++;
+
+    // jagged broken tops and exposed slabs on stumps
+    if (b.dmg === 'stump' || b.dmg === 'shear') {
+      const n = 3 + (hsh % 4);
+      for (let i = 0; i < n; i++) {
+        const a = pts[(hsh + i) % pts.length];
+        const j = new THREE.BoxGeometry(1.2 + (i % 3) * 0.6, 1.4 + (i % 2), 0.7);
+        j.rotateY((hsh + i) * 0.7);
+        j.rotateZ(((i % 3) - 1) * 0.35);
+        j.translate(a[0] * 0.72 + cx * 0.28, visH + 0.4, a[1] * 0.72 + cz * 0.28);
+        paintGeo(j, b.dmg === 'burn' ? 0x241e1c : 0x6a7278);
+        slabs.push(j);
+      }
+      const slab = new THREE.BoxGeometry(Math.min(8, (b.maxX - b.minX) * 0.35), 0.28, Math.min(6, (b.maxZ - b.minZ) * 0.3));
+      slab.rotateZ(0.18);
+      slab.translate(cx + 1.5, visH * (b.dmg === 'stump' ? 0.72 : 0.55), cz - 1.2);
+      paintGeo(slab, 0x8a9094);
+      slabs.push(slab);
+    }
+    if (b.dmg === 'shear') {
+      // missing corner: dark broken chunk sitting at one corner
+      const a = pts[hsh % pts.length];
+      const chunk = new THREE.BoxGeometry(4.5, Math.min(visH * 0.45, 14), 4.2);
+      chunk.rotateY(0.4);
+      chunk.translate(a[0], Math.min(visH * 0.55, visH - 2), a[1]);
+      paintGeo(chunk, 0x1a1c1e);
+      slabs.push(chunk);
+    }
+    if (b.dmg === 'lean') {
+      const fallen = new THREE.BoxGeometry(Math.min(10, (b.maxX - b.minX) * 0.4), 1.1, Math.min(8, (b.maxZ - b.minZ) * 0.35));
+      fallen.rotateZ(0.7);
+      fallen.rotateY(0.5);
+      fallen.translate(cx + (b.maxX - b.minX) * 0.35, 2.2, cz);
+      paintGeo(fallen, 0x5c646c);
+      slabs.push(fallen);
+    }
+
+    // rubble at base, kept off door approaches by staying close to the footprint edge
+    if (b.dmg !== 'none') {
+      for (let i = 0; i < 5; i++) {
+        const a = pts[(hsh + i * 2) % pts.length];
+        const c = pts[(hsh + i * 2 + 1) % pts.length];
+        const mx = (a[0] + c[0]) / 2, mz = (a[1] + c[1]) / 2;
+        let nx = mz - cz, nz = -(mx - cx);
+        const L = Math.hypot(nx, nz) || 1; nx /= L; nz /= L;
+        if (pip(mx + nx * 0.6, mz + nz * 0.6, pts)) { nx = -nx; nz = -nz; }
+        const x = mx + nx * (1.4 + (i % 3) * 0.7), z = mz + nz * (1.4 + (i % 3) * 0.7);
+        if (nearProtected(x, z)) continue;
+        rubble.push([x, z, (hsh + i) % 6, 0.6 + (i % 3) * 0.25]);
+        if (i % 2 === 0) rebar.push([x + 0.4, z - 0.3, visH > 8 ? 2.4 : 1.6, ((hsh + i) % 5) * 0.2]);
+      }
+    }
+
+    // rooftop cyber add-ons on intact or tall buildings
+    if (b.dmg !== 'stump' && visH >= 16 && pip(cx, cz, pts)) {
+      tall.push(b);
+      const mast = new THREE.CylinderGeometry(0.08, 0.12, 4 + (hsh % 5), 5);
+      mast.translate(cx, visH + 2.4, cz);
+      paintGeo(mast, 0x2a3036);
+      addons.push(mast);
+      if (hsh % 2 === 0) {
+        const dish = new THREE.SphereGeometry(1.1, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2);
+        dish.rotateX(0.8);
+        dish.translate(cx + 2.2, visH + 1.2, cz);
+        paintGeo(dish, 0x8a9096);
+        addons.push(dish);
+      }
+      if (hsh % 3 === 0) {
+        const crown = new THREE.BoxGeometry(Math.min(10, (b.maxX - b.minX) * 0.3), 1.4, 0.35);
+        crown.translate(cx, visH + 1.1, cz);
+        paintGeo(crown, 0x3a444c);
+        addons.push(crown);
+      }
+    }
+
+    // dead holo billboard frames on tall towers
+    if (visH >= 40 && b.dmg !== 'stump') {
+      const a = pts[0], c = pts[1];
+      const mx = (a[0] + c[0]) / 2, mz = (a[1] + c[1]) / 2;
+      let nx = mz - cz, nz = -(mx - cx);
+      const L = Math.hypot(nx, nz) || 1; nx /= L; nz /= L;
+      if (pip(mx + nx * 0.5, mz + nz * 0.5, pts)) { nx = -nx; nz = -nz; }
+      const frame = new THREE.BoxGeometry(0.18, Math.min(12, visH * 0.22), Math.min(16, visH * 0.28));
+      frame.rotateY(Math.atan2(c[0] - a[0], c[1] - a[1]));
+      frame.translate(mx + nx * 0.3, visH * 0.62, mz + nz * 0.3);
+      paintGeo(frame, 0x1c2228);
+      addons.push(frame);
+      const screen = new THREE.BoxGeometry(0.06, Math.min(10, visH * 0.18), Math.min(14, visH * 0.24));
+      screen.rotateY(Math.atan2(c[0] - a[0], c[1] - a[1]));
+      screen.translate(mx + nx * 0.42, visH * 0.62, mz + nz * 0.42);
+      paintGeo(screen, (hsh % 2) ? 0x123038 : 0x301828);
+      addons.push(screen);
+    }
+
+    // thin neon tube outlines on vertical edges, some flickering
+    if (visH >= 10 && b.dmg !== 'stump') {
+      for (let i = 0; i < pts.length; i += Math.max(1, Math.floor(pts.length / 3))) {
+        const a = pts[i];
+        const tube = new THREE.BoxGeometry(0.22, visH * 0.9, 0.22);
+        tube.translate(a[0], visH * 0.45, a[1]);
+        neon.push({ geo: tube, live: (hsh + i) % 5 === 0, color: ((hsh + i) % 2) ? 0xff2bd6 : 0x2bf0ff });
+      }
+    }
+
+    // vines
+    if (hsh % 3 === 0) {
+      const a = pts[hsh % pts.length];
+      const v = new THREE.PlaneGeometry(1.4, Math.min(6, visH * 0.5));
+      v.translate(a[0], Math.min(4, visH * 0.35), a[1] + 0.15);
+      vines.push(v);
+    }
+
+    if (b.dmg === 'burn' && smoke.length < 8) smoke.push([cx, visH + 1, cz]);
+  });
+
+  // FedExForum: rounded arena, partly collapsed
+  const forum = list.find(b => b.id === 'w25123704');
+  if (forum) {
+    const cx = (forum.minX + forum.maxX) / 2, cz = (forum.minZ + forum.maxZ) / 2;
+    const arena = new THREE.CylinderGeometry(62, 68, 26, 28, 1, false);
+    arena.translate(cx, 13, cz);
+    paintGeo(arena, 0x7a848c);
+    slabs.push(arena);
+    const bite = new THREE.BoxGeometry(28, 16, 22);
+    bite.rotateY(0.5);
+    bite.rotateZ(0.25);
+    bite.translate(cx + 48, 16, cz + 10);
+    paintGeo(bite, 0x1c1a18);
+    slabs.push(bite);
+    for (let i = 0; i < 10; i++) rubble.push([cx + 55 + (i % 4) * 2, cz + 18 + Math.floor(i / 4) * 2, i, 1.1]);
+  }
+
+  // brutalist grid raised on columns: Mobility Center footprint
+  const brut = list.find(b => b.id === 'w1219423026');
+  if (brut) {
+    const cx = (brut.minX + brut.maxX) / 2, cz = (brut.minZ + brut.maxZ) / 2;
+    for (let i = -2; i <= 2; i++) {
+      const col = new THREE.BoxGeometry(1.3, 6, 1.3);
+      col.translate(cx + i * 8, 3, brut.maxZ + 0.8);
+      paintGeo(col, 0x8a9298);
+      addons.push(col);
+    }
+    for (let r = 0; r < 4; r++) {
+      const band = new THREE.BoxGeometry(36, 0.45, 0.4);
+      band.translate(cx, 8 + r * 3.2, brut.maxZ + 0.6);
+      paintGeo(band, 0x6e787e);
+      addons.push(band);
+    }
+  }
+
+  function addMerged(geos, material) {
+    if (geos.length) city.add(new THREE.Mesh(mergeAttr(geos), material));
+  }
+  addMerged(slabs, stdMat(0xffffff, { vertexColors: true }));
+  addMerged(addons, stdMat(0xffffff, { vertexColors: true }));
+  addMerged(vines, new THREE.MeshLambertMaterial({ color: 0x2f4a32, side: THREE.DoubleSide }));
+
+  const deadNeon = [], liveNeon = { mag: [], cyan: [] };
+  neon.forEach(n => {
+    paintGeo(n.geo, n.live ? n.color : 0x3a4046);
+    if (!n.live) deadNeon.push(n.geo);
+    else if (n.color === 0xff2bd6) liveNeon.mag.push(n.geo);
+    else liveNeon.cyan.push(n.geo);
+  });
+  addMerged(deadNeon, new THREE.MeshLambertMaterial({ color: 0x3a4046, emissive: 0x111418, emissiveIntensity: 0.2, vertexColors: true }));
+  [['mag', 0xff2bd6], ['cyan', 0x2bf0ff]].forEach(([k, col]) => {
+    if (!liveNeon[k].length) return;
+    const m = new THREE.MeshLambertMaterial({ color: col, emissive: col, emissiveIntensity: 1.2, vertexColors: true });
+    city.add(new THREE.Mesh(mergeAttr(liveNeon[k]), m));
+    flickerMats.push({ mat: m, phase: k === 'mag' ? 0.4 : 1.7 });
+  });
+
+  if (rubble.length) {
+    const geo = new THREE.DodecahedronGeometry(0.7, 0);
+    const mesh = new THREE.InstancedMesh(geo, stdMat(0x6a6560), rubble.length);
+    const d = new THREE.Object3D();
+    rubble.forEach((p, i) => {
+      d.position.set(p[0], 0.35 * p[3], p[1]);
+      d.rotation.set(p[2] * 0.4, p[2], p[2] * 0.2);
+      d.scale.set(p[3], p[3] * 0.7, p[3] * 0.9);
+      d.updateMatrix(); mesh.setMatrixAt(i, d.matrix);
+    });
+    city.add(mesh);
+  }
+  if (rebar.length) {
+    const geo = new THREE.CylinderGeometry(0.04, 0.05, 1, 4);
+    geo.translate(0, 0.5, 0);
+    const mesh = new THREE.InstancedMesh(geo, stdMat(0x6a3a28), rebar.length);
+    const d = new THREE.Object3D();
+    rebar.forEach((p, i) => {
+      d.position.set(p[0], 0, p[1]);
+      d.rotation.set(p[3], 0, 0.25);
+      d.scale.set(1, p[2], 1);
+      d.updateMatrix(); mesh.setMatrixAt(i, d.matrix);
+    });
+    city.add(mesh);
+  }
+
+  // sagging cables between nearby tall buildings
+  const cablePos = [];
+  for (let i = 0; i < tall.length; i++) {
+    for (let j = i + 1; j < tall.length; j++) {
+      const a = tall[i], b = tall[j];
+      const ax = (a.minX + a.maxX) / 2, az = (a.minZ + a.maxZ) / 2;
+      const bx = (b.minX + b.maxX) / 2, bz = (b.minZ + b.maxZ) / 2;
+      const dist = Math.hypot(bx - ax, bz - az);
+      if (dist < 28 || dist > 90) continue;
+      const y1 = a.visH * 0.75, y2 = b.visH * 0.75;
+      const steps = 8;
+      let px = ax, py = y1, pz = az;
+      for (let s = 1; s <= steps; s++) {
+        const t = s / steps;
+        const x = ax + (bx - ax) * t, z = az + (bz - az) * t;
+        const y = y1 + (y2 - y1) * t - Math.sin(t * Math.PI) * 4;
+        cablePos.push(px, py, pz, x, y, z);
+        px = x; py = y; pz = z;
+      }
+      if (cablePos.length > 400) break;
+    }
+  }
+  if (cablePos.length) {
+    const cg = new THREE.BufferGeometry();
+    cg.setAttribute('position', new THREE.Float32BufferAttribute(cablePos, 3));
+    city.add(new THREE.LineSegments(cg, new THREE.LineBasicMaterial({ color: 0x1a1c20 })));
+  }
+
+  // smoke / dust plumes
+  const smokeTex = canvasTex(64, 64, (g, w, h) => {
+    const grd = g.createRadialGradient(32, 32, 4, 32, 32, 30);
+    grd.addColorStop(0, 'rgba(180,176,168,0.55)');
+    grd.addColorStop(1, 'rgba(80,80,80,0)');
+    g.fillStyle = grd; g.fillRect(0, 0, w, h);
+  });
+  smoke.forEach((p, i) => {
+    const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, transparent: true, depthWrite: false, opacity: 0.55 }));
+    m.position.set(p[0], p[1] + 4, p[2]);
+    m.scale.set(8, 14, 1);
+    city.add(m);
+  });
+
+  // drone wreckage
+  [[350, 150], [300, 190], [180, 40], [420, 120]].forEach(([x, z], i) => {
+    if (cityPolys.some(p => hitsPoly(x, z, 1.2, p)) || nearProtected(x, z)) return;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.25, 1.1), stdMat(0x3a4048));
+    body.position.set(x, 0.2, z); body.rotation.y = i; body.rotation.z = 0.3; city.add(body);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.06, 0.12), stdMat(0x22262a));
+    arm.position.set(x, 0.28, z); arm.rotation.y = i + 0.6; city.add(arm);
+  });
+
+  window.__damageStats = { total: list.length, damaged };
+}
+function nearProtected(x, z) {
+  const spots = [[186.7, -13], [364, 163.2], [399.8, 188], [-4.8, 217.9], [52.4, 355.4], [-89.9, 339.2], [380, 176], [-372, 318]];
+  return spots.some(s => Math.hypot(s[0] - x, s[1] - z) < 10);
 }
 
 function buildStreetProps() {
@@ -999,6 +1307,9 @@ const skyDome = new THREE.Mesh(
       '  vec3 col = mix(botColor, topColor, pow(h, 0.75));',
       '  float star = step(0.992, hash(floor(normalize(vP) * 180.0)));',
       '  col += vec3(star) * smoothstep(0.55, 0.9, uNight) * smoothstep(0.05, 0.35, normalize(vP).y) * 0.9;',
+      '  float horizon = pow(1.0 - clamp(normalize(vP).y, 0.0, 1.0), 3.0);',
+      '  col = mix(col, vec3(0.55,0.52,0.32), horizon * (1.0 - uNight) * 0.35);',
+      '  col += vec3(0.55,0.22,0.06) * horizon * uNight * 0.55;',
       '  gl_FragColor = vec4(col, 1.0);',
       '}'
     ].join('\n')
@@ -1013,7 +1324,7 @@ const dustGeo = new THREE.BufferGeometry();
 const dustPos = new Float32Array(dustCount * 3);
 for (let i = 0; i < dustCount; i++) { dustPos[i * 3] = (Math.random() - 0.5) * 70; dustPos[i * 3 + 1] = Math.random() * 12; dustPos[i * 3 + 2] = (Math.random() - 0.5) * 70; }
 dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
-const dust = new THREE.Points(dustGeo, new THREE.PointsMaterial({ color: 0xc8c0b0, size: 0.08, transparent: true, opacity: 0.45, depthWrite: false }));
+const dust = new THREE.Points(dustGeo, new THREE.PointsMaterial({ color: 0xb0aaa0, size: 0.12, transparent: true, opacity: 0.55, depthWrite: false }));
 scene.add(dust);
 
 const blobShadows = [];
@@ -1834,7 +2145,7 @@ function updateEnemies(dt, list) {
 }
 
 // ------------------------------------------------------------ day/night lighting
-const daySky = new THREE.Color(0x8e9aa6), nightSky = new THREE.Color(0x03050a), duskSky = new THREE.Color(0xc47a52);
+const daySky = new THREE.Color(0x8a8a62), nightSky = new THREE.Color(0x04060c), duskSky = new THREE.Color(0x8a5a3a);
 function daylightFactor(h) {
   if (h >= 7.5 && h <= 18) return 1;
   if (h > 18 && h < 20.5) return 1 - (h - 18) / 2.5;
@@ -1862,7 +2173,7 @@ function updateLighting() {
   skyDome.position.copy(camera.position);
   skyDome.visible = !indoor;
   const sm = skyDome.material.uniforms;
-  sm.topColor.value.copy(nightSky).lerp(new THREE.Color(dusk ? 0x6a4a62 : 0x5d82a8), Math.max(f, dusk ? 0.35 : 0));
+  sm.topColor.value.copy(nightSky).lerp(new THREE.Color(dusk ? 0x6a5840 : 0x6a7058), Math.max(f, dusk ? 0.35 : 0));
   sm.botColor.value.copy(sky);
   sm.uNight.value = night;
   moon.visible = !indoor && night > 0.35;
@@ -1882,6 +2193,10 @@ function updateLighting() {
     const k = 0.75 + 0.25 * Math.sin(t * 9 + i * 2.1) * Math.sin(t * 5.3 + i);
     fl.light.intensity = fl.base * k;
     if (fl.fire) fl.fire.scale.set(1, 0.85 + 0.25 * k, 1);
+  });
+  flickerMats.forEach((f, i) => {
+    const pulse = 0.35 + 0.9 * Math.max(0, Math.sin(t * 6.5 + f.phase) * Math.sin(t * 2.3 + i));
+    f.mat.emissiveIntensity = pulse;
   });
   neonSigns.forEach((m, i) => {
     const flick = m.userData.lit ? 1.1 + 0.35 * Math.sin(t * 7 + i) : 0.12 + 0.06 * Math.sin(t * 3 + i * 1.7);
