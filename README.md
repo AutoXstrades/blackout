@@ -6,7 +6,7 @@ Single-player survival prototype set in downtown Memphis during a total blackout
 
 Play in the browser: https://autoxstrades.github.io/blackout/
 
-Or open `index.html` directly in a desktop or phone browser. It loads Three.js r128 from a CDN, so you need an internet connection the first time. If the browser restricts local files, serve the folder instead:
+Serve the folder over HTTP. The game now loads textures and the character from `assets/`, and browsers block those requests from `file://`, so opening `index.html` directly will not load the real materials or the rigged character. Three.js r128 still comes from a CDN, so the first load needs an internet connection.
 
 ```
 python3 -m http.server 8000
@@ -57,11 +57,22 @@ One in-game hour is 1 real minute (`REAL_SECONDS_PER_GAME_HOUR = 60`). A day is 
 
 ## Visuals
 
-Procedural mannequin characters, canvas brick/concrete/glass building textures, window grids, parapets, Beale storefronts and dim neon, brick paving, sidewalks, street props, animated river, sky dome, fog, and a flashlight beam. **HIGH / LOW** in the HUD toggles quality. Touch devices start on LOW.
+CC0 PBR materials (color, normal, roughness) on brick, concrete, plaster, asphalt, sidewalk slabs, and the Beale brick pavers, with MeshStandardMaterial lighting, grime toward the base of walls, and a generated environment reflection on glass and metal. The player is a CC0 rigged Quaternius character with idle, walk, sprint, and punch clips; NPCs and human threats use tinted clones. If the model fails to load, the earlier mannequin stays. Street clutter includes puddles, paper, leaves, glass, and irregular rubble. Early morning uses a low warm sun, cool sky fill, ACES tone mapping, and light mist. **HIGH / LOW** in the HUD toggles quality. Touch devices start on LOW and load the 512 px textures; desktop loads the 1K set. The start screen shows a texture loading bar.
+
+## Files
+
+- `index.html` — the game
+- `assets/textures/512/` and `assets/textures/1k/` — CC0 ambientCG PBR maps
+- `assets/models/survivor.glb` — CC0 Quaternius character with animation clips
+- `assets/vendor/` — three.js r128 GLTFLoader and SkeletonUtils (MIT)
+- `assets/CREDITS.md` — sources and licenses
+- `google3d.html` — separate experimental 3D Tiles page
+
+Credits: ambientCG textures and Quaternius characters, both CC0. See `assets/CREDITS.md`.
 
 ## Map data
 
-Cleaned OpenStreetMap extracts live in `map-data/`. The game embeds the building and road data inline so it runs from `file://`.
+Cleaned OpenStreetMap extracts live in `map-data/`. The game embeds the building and road data inline. Textures and the character model are separate files under `assets/`, so the game must be served over HTTP.
 
 © OpenStreetMap contributors
 

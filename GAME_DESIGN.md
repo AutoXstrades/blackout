@@ -1,6 +1,6 @@
 # Blackout — Game Design
 
-Single-player browser survival prototype. Downtown Memphis, grid down. Third-person, desktop and mobile. This iteration is still one HTML file (Three.js r128).
+Single-player browser survival prototype. Downtown Memphis, grid down. Third-person, desktop and mobile. This iteration is `index.html` plus an `assets/` folder (Three.js r128, no build step).
 
 Play: https://autoxstrades.github.io/blackout/
 
@@ -34,7 +34,16 @@ Wake in the hideout at 6:00 AM on Day 1 with the power out. Check the kitchen (t
 - UI: HTML/CSS.
 
 ### File structure
-Moving from one HTML file to `index.html` plus an `assets/` folder once real models and audio arrive. Still no build step, still GitHub Pages.
+The game is now `index.html` plus `assets/`. Still no build step, still GitHub Pages from `prototype-single-player`.
+
+### Asset pipeline
+- PBR textures are CC0 sets from ambientCG, stored as JPEG color, normal, and roughness maps.
+- `assets/textures/512/` is used on touch / LOW. `assets/textures/1k/` is used on desktop.
+- The start screen shows load progress while the maps download, then swaps them onto the existing world materials.
+- The survivor is a CC0 Quaternius base character with Universal Animation Library clips packed into `assets/models/survivor.glb`. GLTFLoader and SkeletonUtils are vendored under `assets/vendor/`.
+- If the GLB fails, the procedural mannequin remains.
+- Because assets are fetched over HTTP, `file://` no longer loads the textures or the character. Serve the folder with a local HTTP server.
+- Sources and licenses are in `assets/CREDITS.md`.
 
 ## What this build implements
 Day 1 loop only. Later interiors and the older story chain are still in the code, but A. Schwab, 266 Lofts, the church basement, and the distillery are gated until Day 2 so Day 1 stays clean.
