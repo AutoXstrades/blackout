@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Blackout — Google 3D Tiles test (downtown Memphis)</title>
+<style>
+  :root { --panel: rgba(8, 12, 22, 0.82); --line: rgba(120, 160, 220, 0.35); --accent: #6fb4ff; --text: #e6edf7; --muted: #9fb0c8; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #05070d; color: var(--text); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; touch-action: none; }
+  #view { position: fixed; inset: 0; display: block; width: 100%; height: 100%; }
+  .hidden { display: none !important; }
+  button { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 7px 11px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.active { background: rgba(60, 110, 190, 0.55); border-color: var(--accent); }
+  a { color: var(--accent); }
+
+  /* Top bar */
+  #topbar { position: fixed; top: 0; left: 0; right: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: calc(8px + env(safe-area-inset-top)) 10px 8px; pointer-events: none; z-index: 5; }
+  #topbar > * { pointer-events: auto; }
+  #title { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-weight: 600; }
+  #title small { color: var(--muted); font-weight: 400; margin-left: 6px; }
+  .spacer { flex: 1; }
+  .group { display: flex; gap: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 3px; }
+  .group button { border-color: transparent; background: transparent; padding: 5px 9px; }
+  .group button.active { background: rgba(60, 110, 190, 0.55); border-color: var(--accent); }
+
+  /* Status + errors */
+  #status { position: fixed; left: 10px; top: 58px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 5px 9px; color: var(--muted); font-size: 12px; z-index: 4; max-width: min(420px, calc(100vw - 20px)); }
+  #error { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(460px, calc(100vw - 28px)); background: rgba(30, 8, 12, 0.94); border: 1px solid rgba(255, 110, 110, 0.55); border-radius: 12px; padding: 16px 18px; z-index: 20; }
+  #error h2 { margin: 0 0 8px; font-size: 17px; color: #ffb3b3; }
+  #error p { margin: 6px 0; }
+  #error .detail { color: var(--muted); font-size: 12px; word-break: break-word; }
+  #error .row { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+
+  /* Attribution (required by Google Map Tiles policies) */
+  #attrib { position: fixed; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; padding: 6px 10px calc(5px + env(safe-area-inset-bottom)); background: linear-gradient(to top left, rgba(0,0,0,0.55), rgba(0,0,0,0)); z-index: 6; max-width: min(70vw, 620px); text-align: right; pointer-events: none; }
+  #attrib img { height: 18px; width: auto; display: block; margin: 5px 0; }
+  #attrib .data { font-size: 11px; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+  #attrib .note { font-size: 10px; color: #c9d3e3; text-shadow: 0 0 3px #000; }
+
+  /* Key form */
+  #keyOverlay { position: fixed; inset: 0; background: radial-gradient(ellipse at center, #0d1526 0%, #04060b 75%); display: flex; align-items: center; justify-content: center; z-index: 30; padding: 16px; }
+  #keyCard { width: min(440px, 100%); background: rgba(10, 16, 30, 0.95); border: 1px solid var(--line); border-radius: 14px; padding: 22px; box-shadow: 0 20px 60px rgba(0,0,0,0.6); max-height: 100%; overflow: auto; }
+  #keyCard h1 { margin: 0 0 4px; font-size: 20px; }
+  #keyCard .sub { color: var(--muted); margin: 0 0 14px; }
+  #keyCard label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+  #keyInput { width: 100%; font: inherit; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: #05080f; color: var(--text); }
+  #keyInput:focus { outline: none; border-color: var(--accent); }
+  #keyCard .row { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+  #keyCard button.primary { background: rgba(60, 110, 190, 0.7); border-color: var(--accent); }
+  #keyCard details { margin-top: 14px; color: var(--muted); font-size: 13px; }
+  #keyCard ol { padding-left: 20px; margin: 8px 0; }
+  #keyCard li { margin: 3px 0; }
+  #keyMsg { color: #ffb3b3; font-size: 13px; margin-top: 8px; min-height: 1em; }
+
+  /* Mobile joystick */
+  #stick { position: fixed; left: 22px; bottom: calc(34px + env(safe-area-inset-bottom)); width: 120px; height: 120px; border-radius: 50%; background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.22); z-index: 7; }
+  #knob { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%; background: rgba(140, 190, 255, 0.45); border: 1px solid rgba(200, 225, 255, 0.6); }
+  #hint { position: fixed; left: 10px; bottom: calc(6px + env(safe-area-inset-bottom)); color: #c9d3e3; font-size: 11px; text-shadow: 0 0 3px #000; z-index: 6; pointer-events: none; max-width: 55vw; }
+  @media (max-width: 640px) {
+    #title small { display: none; }
+    #topbar button, .group button { padding: 6px 8px; font-size: 13px; }
+    #status { top: 92px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<div id="topbar" class="hidden">
+  <div id="title">Blackout <small>Google 3D Tiles test · downtown Memphis</small></div>
+  <div class="spacer"></div>
+  <div class="group" id="modeGroup">
+    <button data-mode="aerial" class="active">Aerial</button>
+    <button data-mode="street">Street</button>
+  </div>
+  <div class="group" id="lookGroup">
+    <button data-look="normal" class="active">Normal</button>
+    <button data-look="blackout">Blackout</button>
+    <button data-look="cyber">Cyber</button>
+  </div>
+  <button id="changeKey">Change key</button>
+</div>
+
+<div id="status" class="hidden"></div>
+
+<div id="error" class="hidden">
+  <h2 id="errorTitle">Couldn't load Google 3D Tiles</h2>
+  <p id="errorText"></p>
+  <p class="detail" id="errorDetail"></p>
+  <div class="row">
+    <button id="errorChangeKey">Change key</button>
+    <button id="errorRetry">Retry</button>
+    <button id="errorDismiss">Dismiss</button>
+  </div>
+</div>
+
+<div id="attrib">
+  <div class="data" id="attribData"></div>
+  <img alt="Google Maps" aria-label="Google Maps" src="data:image/png;base64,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">
+  <div class="note">Google Photorealistic 3D Tiles stream live from Google and are not stored.</div>
+</div>
+
+<div id="stick" class="hidden"><div id="knob"></div></div>
+<div id="hint" class="hidden"></div>
+
+<div id="keyOverlay">
+  <form id="keyCard" autocomplete="off">
+    <h1>Blackout · Google 3D test</h1>
+    <p class="sub">Streams Google's Photorealistic 3D Tiles of downtown Memphis. Enter a Google Maps Platform API key to start.</p>
+    <label for="keyInput">Google Maps API key</label>
+    <input id="keyInput" type="password" autocomplete="off" placeholder="AIza..." spellcheck="false" autocapitalize="off">
+    <div id="keyMsg"></div>
+    <div class="row">
+      <button type="submit" class="primary">Load downtown Memphis</button>
+      <button type="button" id="keyCancel" class="hidden">Cancel</button>
+    </div>
+    <details>
+      <summary>How to get a key</summary>
+      <ol>
+        <li>Open <a href="https://console.cloud.google.com/" target="_blank" rel="noopener">Google Cloud Console</a> and create a project.</li>
+        <li>Enable billing for the project.</li>
+        <li>Enable the <b>Map Tiles API</b>.</li>
+        <li>Create an API key under APIs &amp; Services → Credentials.</li>
+        <li>Restrict the key to the Map Tiles API and to the HTTP referrer <code>https://autoxstrades.github.io/*</code>.</li>
+      </ol>
+      <p>The key is saved only in this browser (localStorage) and is sent only to Google. Google bills usage per its pricing.</p>
+    </details>
+  </form>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.185.1/examples/jsm/",
+    "3d-tiles-renderer/three": "https://cdn.jsdelivr.net/npm/3d-tiles-renderer@0.5.5/build/index.three.js",
+    "3d-tiles-renderer/three/plugins": "https://cdn.jsdelivr.net/npm/3d-tiles-renderer@0.5.5/build/index.three-plugins.js",
+    "3d-tiles-renderer/core/plugins": "https://cdn.jsdelivr.net/npm/3d-tiles-renderer@0.5.5/build/index.core-plugins.js",
+    "3d-tiles-renderer/core": "https://cdn.jsdelivr.net/npm/3d-tiles-renderer@0.5.5/build/index.core.js"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { TilesRenderer } from '3d-tiles-renderer/three';
+import { GoogleCloudAuthPlugin } from '3d-tiles-renderer/core/plugins';
+import { GLTFExtensionsPlugin, ReorientationPlugin } from '3d-tiles-renderer/three/plugins';
+
+// ---------------------------------------------------------------------------
+// Config
+// ---------------------------------------------------------------------------
+const STORE_KEY = 'blackout.google3d.key';
+const LAT = 35.1414, LON = -90.0571;           // Beale St toward the river
+const ROOT_URL = 'https://tile.googleapis.com/v1/3dtiles/root.json';
+const EYE_HEIGHT = 1.7;
+const WALK_SPEED = 4.5, RUN_SPEED = 11;
+const IS_TOUCH = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+const IS_MOBILE = IS_TOUCH || Math.min(screen.width, screen.height) < 820;
+
+const $ = (id) => document.getElementById(id);
+const ui = {
+  topbar: $('topbar'), status: $('status'), error: $('error'), errorTitle: $('errorTitle'),
+  errorText: $('errorText'), errorDetail: $('errorDetail'), overlay: $('keyOverlay'),
+  keyInput: $('keyInput'), keyMsg: $('keyMsg'), keyCancel: $('keyCancel'), attribData: $('attribData'),
+  stick: $('stick'), knob: $('knob'), hint: $('hint'),
+};
+
+// ---------------------------------------------------------------------------
+// Key handling: localStorage only. ?key= is accepted, stored, then stripped.
+// ---------------------------------------------------------------------------
+function readStoredKey() { try { return localStorage.getItem(STORE_KEY) || ''; } catch { return ''; } }
+function storeKey(k) { try { localStorage.setItem(STORE_KEY, k); } catch {} }
+function clearStoredKey() { try { localStorage.removeItem(STORE_KEY); } catch {} }
+
+function takeKeyFromUrl() {
+  const url = new URL(location.href);
+  const k = url.searchParams.get('key');
+  if (k === null) return '';
+  url.searchParams.delete('key');
+  history.replaceState(null, '', url.pathname + (url.searchParams.toString() ? '?' + url.searchParams.toString() : '') + url.hash);
+  const trimmed = k.trim();
+  if (trimmed) storeKey(trimmed);
+  return trimmed;
+}
+
+// ---------------------------------------------------------------------------
+// Renderer / scene
+// ---------------------------------------------------------------------------
+const canvas = $('view');
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: !IS_MOBILE, powerPreference: 'high-performance' });
+} catch (e) {
+  showFatal('WebGL is not available in this browser.', String(e && e.message || e));
+  throw e;
+}
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, IS_MOBILE ? 1.5 : 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.3, 30000);
+camera.position.set(0, 300, -500);
+
+const hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1.2);
+scene.add(hemi);
+
+const LOOKS = {
+  normal:   { bg: 0x9fc3e8, fog: null,    fogDensity: 0 },
+  blackout: { bg: 0x02040a, fog: 0x03060f, fogDensity: 0.0022 },
+  cyber:    { bg: 0x0a0316, fog: 0x120426, fogDensity: 0.0016 },
+};
+let look = 'normal';
+
+// Shared grading uniform used by every tile material.
+const gradeUniform = { value: 0 }; // 0 normal, 1 blackout, 2 cyber
+
+function applyGrade(material) {
+  if (!material || material.userData.blackoutGraded) return;
+  material.userData.blackoutGraded = true;
+  const prev = material.onBeforeCompile;
+  material.onBeforeCompile = function (shader, r) {
+    if (prev) prev.call(this, shader, r);
+    shader.uniforms.uGrade = gradeUniform;
+    shader.fragmentShader = 'uniform float uGrade;\n' + shader.fragmentShader.replace(
+      '#include <dithering_fragment>',
+      `{
+        vec3 c = gl_FragColor.rgb;
+        float l = dot(c, vec3(0.299, 0.587, 0.114));
+        if (uGrade > 1.5) {
+          // Cyber: magenta shadows, cyan highlights, slight contrast boost.
+          vec3 shadow = vec3(0.55, 0.05, 0.75);
+          vec3 high = vec3(0.15, 0.95, 1.05);
+          vec3 g = mix(shadow, high, smoothstep(0.05, 0.85, l)) * (0.25 + 0.95 * l);
+          gl_FragColor.rgb = mix(c * vec3(0.9, 0.6, 1.1), g, 0.8);
+        } else if (uGrade > 0.5) {
+          // Blackout: dark, desaturated, blue cast.
+          vec3 b = mix(c, vec3(l), 0.75);
+          gl_FragColor.rgb = b * vec3(0.16, 0.22, 0.40) + vec3(0.004, 0.008, 0.02);
+        }
+      }
+      #include <dithering_fragment>`
+    );
+  };
+  material.customProgramCacheKey = () => 'blackout-grade';
+  material.needsUpdate = true;
+}
+
+function setLook(name) {
+  if (!LOOKS[name]) name = 'normal';
+  look = name;
+  gradeUniform.value = name === 'blackout' ? 1 : name === 'cyber' ? 2 : 0;
+  const L = LOOKS[name];
+  scene.background = new THREE.Color(L.bg);
+  scene.fog = L.fog === null ? null : new THREE.FogExp2(L.fog, L.fogDensity);
+  hemi.intensity = name === 'normal' ? 1.2 : 0.6;
+  document.querySelectorAll('#lookGroup button').forEach(b => b.classList.toggle('active', b.dataset.look === name));
+}
+setLook('normal');
+
+// ---------------------------------------------------------------------------
+// Tiles
+// ---------------------------------------------------------------------------
+let tiles = null;
+let dracoLoader = null;
+let loadedModels = 0;
+let currentKey = '';
+
+function tuneCache(t) {
+  // Keep memory modest, especially on phones. The cache is shared by default,
+  // so assign our own instance.
+  const base = t.lruCache;
+  const cache = new base.constructor();
+  if (IS_MOBILE) {
+    cache.minSize = 300; cache.maxSize = 500;
+    cache.minBytesSize = 60 * 1024 * 1024; cache.maxBytesSize = 100 * 1024 * 1024;
+  } else {
+    cache.minSize = 800; cache.maxSize = 1200;
+    cache.minBytesSize = 200 * 1024 * 1024; cache.maxBytesSize = 300 * 1024 * 1024;
+  }
+  t.lruCache = cache;
+  t.downloadQueue.maxJobsPerOrigin = IS_MOBILE ? 8 : 16;
+}
+
+function startTiles(key) {
+  stopTiles();
+  currentKey = key;
+  loadedModels = 0;
+  hideError();
+  tiles = new TilesRenderer();
+  tiles.registerPlugin(new GoogleCloudAuthPlugin({ apiToken: key, autoRefreshToken: true }));
+  tiles.registerPlugin(new ReorientationPlugin({ lat: LAT * THREE.MathUtils.DEG2RAD, lon: LON * THREE.MathUtils.DEG2RAD }));
+  if (!dracoLoader) {
+    dracoLoader = new DRACOLoader();
+    dracoLoader.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.185.1/examples/jsm/libs/draco/gltf/');
+  }
+  tiles.registerPlugin(new GLTFExtensionsPlugin({ dracoLoader }));
+  tuneCache(tiles);
+  tiles.errorTarget = IS_MOBILE ? 24 : 16;
+  tiles.setCamera(camera);
+  tiles.setResolutionFromRenderer(camera, renderer);
+  tiles.addEventListener('load-model', ({ scene: model }) => {
+    loadedModels++;
+    model.traverse(o => {
+      if (!o.isMesh) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      mats.forEach(applyGrade);
+    });
+  });
+  tiles.addEventListener('load-error', ({ tile, error, url }) => {
+    if (tile === null) diagnoseFailure(key, error);
+    else if (loadedModels === 0) diagnoseFailure(key, error);
+  });
+  scene.add(tiles.group);
+  setStatus('Loading Google 3D Tiles…');
+}
+
+function stopTiles() {
+  if (!tiles) return;
+  scene.remove(tiles.group);
+  tiles.dispose();
+  tiles = null;
+}
+
+// Ask Google directly so we can show the real reason (the renderer only reports a status code).
+async function diagnoseFailure(key, error) {
+  let title = "Couldn't load Google 3D Tiles";
+  let text = 'The tiles failed to load.';
+  let detail = String(error && error.message || error || '');
+  try {
+    const res = await fetch(ROOT_URL + '?key=' + encodeURIComponent(key));
+    if (res.ok) {
+      text = 'Google accepted the key, but a tile failed to load. Check your connection and retry.';
+    } else {
+      let body = {};
+      try { body = await res.json(); } catch {}
+      const err = body.error || {};
+      const reason = (err.details || []).map(d => d.reason).find(Boolean) || err.status || '';
+      const msg = err.message || '';
+      detail = 'HTTP ' + res.status + (reason ? ' · ' + reason : '') + (msg ? ' · ' + msg : '');
+      const all = (reason + ' ' + msg).toUpperCase();
+      if (all.includes('API_KEY_INVALID') || all.includes('API KEY NOT VALID')) {
+        title = 'Invalid API key';
+        text = 'Google says this API key is not valid. Check that you copied the whole key, then use Change key.';
+      } else if (all.includes('BILLING')) {
+        title = 'Billing not enabled';
+        text = 'Billing is not enabled on the Google Cloud project that owns this key. Enable billing in Google Cloud Console, then retry.';
+      } else if (all.includes('SERVICE_DISABLED') || all.includes('HAS NOT BEEN USED') || all.includes('API_DISABLED')) {
+        title = 'Map Tiles API not enabled';
+        text = 'The Map Tiles API is not enabled for this key\'s project. Enable "Map Tiles API" in Google Cloud Console, wait a few minutes, then retry.';
+      } else if (all.includes('REFERRER') || all.includes('BLOCKED')) {
+        title = 'Key restricted';
+        text = 'This key\'s restrictions block this page. Allow the Map Tiles API and the referrer https://autoxstrades.github.io/* on the key.';
+      } else if (res.status === 429 || all.includes('QUOTA') || all.includes('RESOURCE_EXHAUSTED') || all.includes('RATE_LIMIT')) {
+        title = 'Quota exceeded';
+        text = 'Google says this key is over its quota or rate limit. Try again later or raise the quota in Google Cloud Console.';
+      } else if (res.status === 403) {
+        title = 'Access denied';
+        text = 'Google denied access for this key. Check that the Map Tiles API and billing are enabled and that key restrictions allow this site.';
+      }
+    }
+  } catch (e) {
+    text = 'Could not reach Google\'s tile server. Check your internet connection and retry.';
+    detail = String(e && e.message || e);
+  }
+  showError(title, text, detail);
+  setStatus('');
+}
+
+// ---------------------------------------------------------------------------
+// Controls: aerial orbit + street walk
+// ---------------------------------------------------------------------------
+const orbit = new OrbitControls(camera, canvas);
+orbit.enableDamping = true;
+orbit.dampingFactor = 0.08;
+orbit.maxPolarAngle = Math.PI * 0.49;
+orbit.minDistance = 20;
+orbit.maxDistance = 4000;
+
+let mode = 'aerial';
+// Local frame after reorientation: +Y up, +X west, +Z north.
+const street = { pos: new THREE.Vector3(0, 0, 0), yaw: -Math.PI / 2, pitch: 0, ground: null, vy: 0 };
+const keys = new Set();
+const stickVec = { x: 0, y: 0 };
+
+function setAerialView() {
+  // South-east of Beale, looking north-west over downtown toward the river.
+  camera.position.set(380, 330, -520);
+  orbit.target.set(0, 0, 0);
+  orbit.update();
+}
+
+function setMode(next) {
+  mode = next;
+  document.querySelectorAll('#modeGroup button').forEach(b => b.classList.toggle('active', b.dataset.mode === next));
+  if (next === 'street') {
+    orbit.enabled = false;
+    street.pos.set(camera.position.x, 0, camera.position.z);
+    // Keep the street start near downtown.
+    if (street.pos.length() > 600) street.pos.set(0, 0, 0);
+    street.ground = null;
+    street.yaw = Math.atan2(-(0 - street.pos.x), -(0 - street.pos.z));
+    if (street.pos.length() < 1) street.yaw = -Math.PI / 2; // face west, toward the river
+    street.pitch = -0.05;
+    ui.stick.classList.toggle('hidden', !IS_TOUCH);
+    ui.hint.classList.remove('hidden');
+    ui.hint.textContent = IS_TOUCH ? 'Left stick: walk · drag right side: look' : 'WASD: walk · drag: look · Shift: run · scroll: zoom view';
+  } else {
+    orbit.enabled = true;
+    ui.stick.classList.add('hidden');
+    ui.hint.classList.add('hidden');
+    setAerialView();
+  }
+}
+
+addEventListener('keydown', e => {
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  keys.add(e.code);
+});
+addEventListener('keyup', e => keys.delete(e.code));
+addEventListener('blur', () => keys.clear());
+
+// Pointer look: drag anywhere on the canvas in street mode (right side on touch).
+let lookPointer = null, lookLast = null;
+canvas.addEventListener('pointerdown', e => {
+  if (mode !== 'street' || lookPointer !== null) return;
+  if (e.pointerType === 'touch' && e.clientX < innerWidth * 0.4) return;
+  lookPointer = e.pointerId; lookLast = { x: e.clientX, y: e.clientY };
+});
+addEventListener('pointermove', e => {
+  if (e.pointerId !== lookPointer) return;
+  const dx = e.clientX - lookLast.x, dy = e.clientY - lookLast.y;
+  lookLast = { x: e.clientX, y: e.clientY };
+  street.yaw -= dx * 0.0045;
+  street.pitch = THREE.MathUtils.clamp(street.pitch - dy * 0.004, -1.35, 1.35);
+});
+const endLook = e => { if (e.pointerId === lookPointer) lookPointer = null; };
+addEventListener('pointerup', endLook);
+addEventListener('pointercancel', endLook);
+
+// Virtual joystick (mobile)
+let stickPointer = null;
+function stickUpdate(e) {
+  const r = ui.stick.getBoundingClientRect();
+  let dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+  const max = r.width / 2 - 10;
+  const len = Math.hypot(dx, dy);
+  if (len > max) { dx *= max / len; dy *= max / len; }
+  ui.knob.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+  stickVec.x = dx / max; stickVec.y = -dy / max;
+}
+ui.stick.addEventListener('pointerdown', e => { stickPointer = e.pointerId; ui.stick.setPointerCapture(e.pointerId); stickUpdate(e); e.preventDefault(); });
+ui.stick.addEventListener('pointermove', e => { if (e.pointerId === stickPointer) stickUpdate(e); });
+const stickEnd = e => { if (e.pointerId === stickPointer) { stickPointer = null; stickVec.x = stickVec.y = 0; ui.knob.style.transform = ''; } };
+ui.stick.addEventListener('pointerup', stickEnd);
+ui.stick.addEventListener('pointercancel', stickEnd);
+
+const raycaster = new THREE.Raycaster();
+raycaster.firstHitOnly = true;
+const down = new THREE.Vector3(0, -1, 0);
+function groundBelow(x, z, fromY) {
+  if (!tiles) return null;
+  raycaster.set(new THREE.Vector3(x, fromY, z), down);
+  raycaster.far = 3000;
+  const hits = [];
+  tiles.raycast(raycaster, hits);
+  if (!hits.length) return null;
+  hits.sort((a, b) => a.distance - b.distance);
+  return hits[0].point.y;
+}
+
+function updateStreet(dt) {
+  let fwd = 0, strafe = 0;
+  if (keys.has('KeyW') || keys.has('ArrowUp')) fwd += 1;
+  if (keys.has('KeyS') || keys.has('ArrowDown')) fwd -= 1;
+  if (keys.has('KeyD') || keys.has('ArrowRight')) strafe += 1;
+  if (keys.has('KeyA') || keys.has('ArrowLeft')) strafe -= 1;
+  fwd += stickVec.y; strafe += stickVec.x;
+  const mag = Math.hypot(fwd, strafe);
+  if (mag > 1) { fwd /= mag; strafe /= mag; }
+  const run = keys.has('ShiftLeft') || keys.has('ShiftRight') || mag > 0.95 && stickPointer !== null;
+  const speed = (run ? RUN_SPEED : WALK_SPEED) * dt;
+  const fx = -Math.sin(street.yaw), fz = -Math.cos(street.yaw);
+  const rx = Math.cos(street.yaw), rz = -Math.sin(street.yaw);
+  street.pos.x += (fx * fwd + rx * strafe) * speed;
+  street.pos.z += (fz * fwd + rz * strafe) * speed;
+
+  // Ground height from the tiles. Cast from well above so rooftops and bridges are handled.
+  const fromY = (street.ground === null ? 600 : street.ground + 40);
+  const g = groundBelow(street.pos.x, street.pos.z, fromY);
+  if (g !== null) {
+    if (street.ground === null) street.ground = g;
+    else street.ground += (g - street.ground) * Math.min(1, dt * 8);
+  }
+  const eye = (street.ground === null ? 80 : street.ground) + EYE_HEIGHT;
+  street.pos.y = eye;
+  camera.position.copy(street.pos);
+  const dir = new THREE.Vector3(fx * Math.cos(street.pitch), Math.sin(street.pitch), fz * Math.cos(street.pitch));
+  camera.lookAt(camera.position.clone().add(dir));
+}
+
+// ---------------------------------------------------------------------------
+// UI wiring
+// ---------------------------------------------------------------------------
+function setStatus(text) {
+  ui.status.textContent = text || '';
+  ui.status.classList.toggle('hidden', !text);
+}
+function showError(title, text, detail) {
+  ui.errorTitle.textContent = title;
+  ui.errorText.textContent = text;
+  ui.errorDetail.textContent = detail || '';
+  ui.error.classList.remove('hidden');
+}
+function showFatal(text, detail) { showError('Can\'t start the 3D view', text, detail); }
+function hideError() { ui.error.classList.add('hidden'); }
+
+function showKeyForm(msg, cancellable) {
+  ui.overlay.classList.remove('hidden');
+  ui.keyMsg.textContent = msg || '';
+  ui.keyInput.value = '';
+  ui.keyCancel.classList.toggle('hidden', !cancellable);
+  setTimeout(() => ui.keyInput.focus(), 50);
+}
+function hideKeyForm() { ui.overlay.classList.add('hidden'); }
+
+$('keyCard').addEventListener('submit', e => {
+  e.preventDefault();
+  const k = ui.keyInput.value.trim();
+  if (!k) { ui.keyMsg.textContent = 'Enter a key first.'; return; }
+  storeKey(k);
+  hideKeyForm();
+  enterViewer(k);
+});
+ui.keyCancel.addEventListener('click', () => hideKeyForm());
+
+function changeKey() {
+  stopTiles();
+  clearStoredKey();
+  ui.topbar.classList.add('hidden');
+  setStatus('');
+  hideError();
+  ui.stick.classList.add('hidden');
+  ui.hint.classList.add('hidden');
+  showKeyForm('', false);
+}
+$('changeKey').addEventListener('click', changeKey);
+$('errorChangeKey').addEventListener('click', changeKey);
+$('errorRetry').addEventListener('click', () => { hideError(); if (currentKey) startTiles(currentKey); });
+$('errorDismiss').addEventListener('click', hideError);
+
+document.querySelectorAll('#modeGroup button').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
+document.querySelectorAll('#lookGroup button').forEach(b => b.addEventListener('click', () => setLook(b.dataset.look)));
+
+function enterViewer(key) {
+  ui.topbar.classList.remove('hidden');
+  setMode('aerial');
+  startTiles(key);
+}
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  if (tiles) tiles.setResolutionFromRenderer(camera, renderer);
+});
+
+// ---------------------------------------------------------------------------
+// Loop
+// ---------------------------------------------------------------------------
+let last = performance.now();
+let attribTick = 0;
+const attribScratch = [];
+function updateAttrib() {
+  if (!tiles) { ui.attribData.textContent = ''; return; }
+  attribScratch.length = 0;
+  tiles.getAttributions(attribScratch);
+  const text = attribScratch.filter(a => a.type !== 'image').map(a => a.value).filter(Boolean).join(' · ');
+  if (ui.attribData.textContent !== text) ui.attribData.textContent = text;
+}
+
+renderer.setAnimationLoop((now) => {
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  if (mode === 'aerial') orbit.update();
+  else updateStreet(dt);
+  camera.updateMatrixWorld();
+  if (tiles) {
+    tiles.setResolutionFromRenderer(camera, renderer);
+    tiles.update();
+    if (loadedModels > 0 && ui.status.textContent.startsWith('Loading')) setStatus('');
+    if (++attribTick % 15 === 0) updateAttrib();
+  }
+  renderer.render(scene, camera);
+});
+
+// ---------------------------------------------------------------------------
+// Boot
+// ---------------------------------------------------------------------------
+const urlKey = takeKeyFromUrl();
+const startKey = urlKey || readStoredKey();
+if (startKey) { hideKeyForm(); enterViewer(startKey); }
+else showKeyForm('', false);
+
+// Debug/testing hook (no key is exposed).
+window.__blackout3d = {
+  get tiles() { return tiles; },
+  get mode() { return mode; },
+  get look() { return look; },
+  get loadedModels() { return loadedModels; },
+  setMode, setLook,
+};
+</script>
+</body>
+</html>

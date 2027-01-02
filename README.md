@@ -66,3 +66,27 @@ Cleaned OpenStreetMap extracts live in `map-data/`. The game embeds the building
 © OpenStreetMap contributors
 
 See `GAME_DESIGN.md` for the locked story.
+
+## Google 3D test page
+
+Experimental page that streams Google's Photorealistic 3D Tiles of downtown Memphis (Beale Street toward the river) in the browser. It is separate from the game and does not change `index.html`.
+
+Open: https://autoxstrades.github.io/blackout/google3d.html
+
+On first load the page asks for a Google Maps Platform API key. The key is saved only in that browser's localStorage; **Change key** clears it. You can also pass it once as `?key=...`, which stores it and removes it from the address bar. No key is committed to this repo.
+
+- **Aerial** orbits above downtown. **Street** walks at eye height: WASD and drag to look on desktop, left joystick and right-side drag on mobile. Ground height comes from raycasting the tiles.
+- **Normal / Blackout / Cyber** switches the look. Blackout darkens and desaturates the tiles with a blue cast and fog; Cyber grades them magenta and cyan.
+- The Google Maps logo and the tile copyright data are shown at the bottom right, as the Map Tiles API policies require. The tiles stream live from Google and are not stored.
+
+Libraries (pinned, from jsDelivr, no build step): Three.js 0.185.1 and NASA-AMMOS 3DTilesRendererJS (`3d-tiles-renderer`) 0.5.5, using `TilesRenderer` with `GoogleCloudAuthPlugin`, `ReorientationPlugin`, and `GLTFExtensionsPlugin` (Draco).
+
+### Getting a Google Maps API key
+
+1. Open [Google Cloud Console](https://console.cloud.google.com/) and create a project.
+2. Enable billing for the project.
+3. Enable the **Map Tiles API**.
+4. Create an API key under APIs & Services → Credentials.
+5. Restrict the key to the Map Tiles API and to the HTTP referrer `https://autoxstrades.github.io/*`.
+
+Usage is billed by Google according to [Google Maps Platform pricing](https://mapsplatform.google.com/pricing/).
