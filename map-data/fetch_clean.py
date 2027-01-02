@@ -43,6 +43,7 @@ def bb():
 QUERIES = {
     "buildings": lambda: f'[out:json][timeout:120];\n(\n  way["building"]({bb()});\n  relation["building"]({bb()});\n  way["building:part"]({bb()});\n  relation["building:part"]({bb()});\n);\nout body geom;\n',
     "roads": lambda: f'[out:json][timeout:120];\nway["highway"]({bb()});\nout body geom;\n',
+    "areas": lambda: f'[out:json][timeout:120];\n(\n  way["amenity"="parking"]({bb()});\n  way["leisure"]({bb()});\n  way["landuse"]({bb()});\n  way["natural"]({bb()});\n  node["natural"="tree"]({bb()});\n  way["barrier"]({bb()});\n  node["highway"="traffic_signals"]({bb()});\n);\nout body geom;\n',
 }
 
 def fetch():

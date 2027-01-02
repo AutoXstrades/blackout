@@ -56,9 +56,13 @@
   button.go { margin-top:14px; padding:12px 26px; font-size:16px; letter-spacing:2px; background:#c9a24a; color:#111; border:0; border-radius:4px; cursor:pointer; }
   #err { position:fixed; left:10px; bottom:10px; color:#f88; font-size:12px; z-index:20; }
   #btnQuality { position:absolute; top:78px; right:10px; pointer-events:auto; cursor:pointer; font-size:11px; letter-spacing:1px; color:#e6e0d2; background:rgba(8,9,11,0.62); border:1px solid rgba(200,190,160,0.28); border-radius:4px; padding:4px 8px; }
+  @media (max-width: 700px) and (orientation: portrait) {
+    #objective { top: 168px; bottom: auto; left: 8px; right: auto; max-width: 62vw; text-align: left; font-size: 11px; }
+    #toast { top: 24%; }
+  }
   @media (max-width: 700px) {
     #stats { width:146px; padding:6px 8px; }
-    #objective { top:auto; bottom:200px; right:10px; max-width:60vw; }
+    #objective { top: 176px; bottom: auto; left: 10px; right: auto; max-width: 70vw; text-align: left; font-size: 11px; }
     #toast { top:30%; }
     #dialogue { bottom:160px; }
     #prompt { bottom:36%; }
@@ -144,7 +148,7 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputEncoding = THREE.sRGBEncoding;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.12;
+renderer.toneMappingExposure = 0.96;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 1400);
@@ -154,7 +158,7 @@ window.addEventListener('resize', () => {
 });
 const hemi = new THREE.HemisphereLight(0xc5d4ea, 0x4a4036, 0.7); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffe2c4, 1.05); scene.add(sun);
-scene.fog = new THREE.FogExp2(0xb7c0c6, 0.0032);
+scene.fog = new THREE.FogExp2(0x9aa6ae, 0.0022);
 
 function mat(color, opts) { return new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.82, metalness: 0.03 }, opts || {})); }
 function box(w, h, d, material, x, y, z, parent) {
@@ -762,6 +766,7 @@ function buildCity() {
     if (overlay) {
       const omap = overlay === true ? TEX.windows : (TEX[overlay] || TEX.windows);
       const om = new THREE.MeshStandardMaterial({ map: omap, transparent: true, depthWrite: false, roughness: 0.18, metalness: 0.55, polygonOffset: true, polygonOffsetFactor: -1 });
+      om.userData.facadeOverlay = true;
       const mesh = new THREE.Mesh(g, om); mesh.renderOrder = 1; city.add(mesh);
     }
   }
@@ -1838,7 +1843,7 @@ function buildMemphis() {
 const cityBoxesOutdoor = [];
 
 // ------------------------------------------------------------ CC0 PBR textures (ambientCG)
-const PBR_SETS = ['brick_red','brick_painted','brick_tan','concrete','plaster','asphalt','sidewalk','paver','metal'];
+const PBR_SETS = ['brick_red','brick_painted','brick_tan','concrete','plaster','asphalt','sidewalk','paver','metal','grass'];
 const PBR = {};
 const assetState = { total: 0, done: 0, ready: false };
 function assetQualityDir() { return (typeof isTouch !== 'undefined' && isTouch) ? '512' : '512'; }
@@ -1871,8 +1876,9 @@ function applyPBR(target, set, repeat) {
     return t;
   };
   target.map = copy(set.color);
-  if (set.normal) target.normalMap = copy(set.normal);
-  if (set.rough) target.roughnessMap = copy(set.rough);
+  const low = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+  if (!low && set.normal) target.normalMap = copy(set.normal);
+  if (!low && set.rough) target.roughnessMap = copy(set.rough);
   target.needsUpdate = true;
 }
 
@@ -1934,14 +1940,16 @@ function upgradeWorldMaterials() {
     if (!obj.isMesh || !obj.material) return;
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
     mats.forEach(m => {
-      if (!m || !m.map) return;
+      if (!m || !m.map || (m.userData && m.userData.facadeOverlay)) return;
       const set = byTex.get(m.map);
       if (!set) return;
       const rep = m.map.repeat ? [m.map.repeat.x, m.map.repeat.y] : [1, 1];
       applyPBR(m, set, rep);
       if (m.normalScale) m.normalScale.set(0.85, 0.85);
       if (set === PBR.paver) { m.color.set(0x9a5848); m.roughness = 0.92; }
-      if (set === PBR.brick_red) m.color.set(0xd8c8bc);
+      if (set === PBR.brick_red) m.color.set(0xc4b2a4);
+      if (set === PBR.concrete) m.color.set(0x9a958c);
+      if (set === PBR.plaster) m.color.set(0xb7b0a6);
       addGrime(m);
     });
   });
@@ -1990,6 +1998,7 @@ async function loadRealismAssets() {
 buildCity();
 loadRealismAssets();
 buildMemphis();
+loadEnvironment();
 city.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
 
 
@@ -3122,7 +3131,8 @@ function updateLighting() {
   scene.background = null;
   scene.fog.color.copy(indoor ? new THREE.Color(0x0a0908) : sky);
   const night = 1 - f;
-  scene.fog.density = indoor ? 0.012 : (0.0026 + night * 0.0062);
+  const lowFog = (typeof isTouch !== 'undefined' && isTouch) || quality === 'low';
+  scene.fog.density = indoor ? 0.012 : ((lowFog ? 0.00135 : 0.0021) + night * 0.0054);
   hemi.color.set(dusk ? 0xf0b48a : 0xc5d4ea);
   hemi.groundColor.set(0x3a342c);
   hemi.intensity = indoor ? (0.32 + 0.58 * f) : (0.07 + 0.79 * f);
@@ -3556,6 +3566,360 @@ requestAnimationFrame(loop);
 
 window.BLACKOUT = { state, player, lootItems, npcs, threats, INTERIORS, interiorGroups, interiorEnemyState, blocked, camera, REAL_SECONDS_PER_GAME_HOUR,
   get activeEnemies() { return activeEnemies; }, resetGame, enterInterior, exitInterior, attack, cam: () => ({ camYaw, lookOffset, freeLook: freeLookActive() }) };
+
+
+// ------------------------------------------------------------ environment completeness
+function flatPolyMesh(pts, y, mat, uvScale) {
+  const shape = [];
+  for (let i = 0; i < pts.length; i += 2) shape.push(new THREE.Vector2(pts[i], pts[i + 1]));
+  if (shape.length < 3) return null;
+  const geo = new THREE.ShapeGeometry(new THREE.Shape(shape));
+  // ShapeGeometry is XY; map to XZ
+  geo.rotateX(Math.PI / 2);
+  const uv = geo.attributes.uv, pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) / uvScale, pos.getZ(i) / uvScale);
+  const m = new THREE.Mesh(geo, mat);
+  m.position.y = y;
+  m.receiveShadow = true;
+  return m;
+}
+function polyCentroid(pts) {
+  let x = 0, z = 0, n = pts.length / 2;
+  for (let i = 0; i < pts.length; i += 2) { x += pts[i]; z += pts[i + 1]; }
+  return [x / n, z / n];
+}
+function insideBuilding(x, z) {
+  for (let i = 0; i < cityPolys.length; i++) {
+    const p = cityPolys[i];
+    if (x < p.minX - 1 || x > p.maxX + 1 || z < p.minZ - 1 || z > p.maxZ + 1) continue;
+    if (pip(x, z, p.pts)) return true;
+  }
+  return false;
+}
+function nearRoad(x, z, pad) {
+  for (let i = 0; i < OSM_ROADS.length; i++) {
+    const r = OSM_ROADS[i];
+    const w = r[1] || 6;
+    for (let k = 2; k + 3 < r.length; k += 2) {
+      if (distToSeg(x, z, r[k], r[k + 1], r[k + 2], r[k + 3]) < w * 0.5 + pad) return true;
+    }
+  }
+  return false;
+}
+const envLow = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+function buildEnvironment(areas, backdrop) {
+  const grassMat = stdMat(0x6d7a4e, { map: (PBR.grass && PBR.grass.color) || TEX.grass, roughness: 0.98 });
+  const dirtMat = stdMat(0x6a5a45, { map: (PBR.concrete && PBR.concrete.color) || TEX.concrete, roughness: 1 });
+  const lotMat = stdMat(0x3e3c3a, { map: (PBR.asphalt && PBR.asphalt.color) || TEX.asphalt, roughness: 0.96 });
+  const stripeMat = new THREE.MeshBasicMaterial({ color: 0xc8c2b0 });
+  const parkMeshes = [];
+  (areas.park || []).forEach(pts => {
+    const m = flatPolyMesh(pts, 0.04, grassMat, 4);
+    if (m) { city.add(m); parkMeshes.push(pts); }
+  });
+  (areas.vacant || []).forEach(pts => {
+    const m = flatPolyMesh(pts, 0.035, dirtMat, 5);
+    if (m) city.add(m);
+  });
+
+  const carColors = [0x6e2e2a, 0x2c3a4a, 0x3a3a38, 0x6a6254, 0x2f4a3a, 0x4a4038, 0x7a7468, 0x1e2428];
+  const carGeo = new THREE.BoxGeometry(1.8, 0.7, 4.2);
+  const cabinGeo = new THREE.BoxGeometry(1.6, 0.55, 2.0);
+  const parked = [];
+  function addCar(x, z, ang, burnt) {
+    if (insideBuilding(x, z)) return;
+    parked.push([x, z, ang, burnt ? 1 : 0, parked.length]);
+  }
+
+  (areas.parking || []).forEach((pts, pi) => {
+    const m = flatPolyMesh(pts, 0.05, lotMat, 6);
+    if (m) city.add(m);
+    let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
+    for (let i = 0; i < pts.length; i += 2) {
+      minX = Math.min(minX, pts[i]); maxX = Math.max(maxX, pts[i]);
+      minZ = Math.min(minZ, pts[i + 1]); maxZ = Math.max(maxZ, pts[i + 1]);
+    }
+    const stripes = [];
+    for (let x = minX + 2; x < maxX - 2; x += 2.7) {
+      for (let z = minZ + 2; z < maxZ - 6; z += 11) {
+        if (!pip(x, z, flatPairs(pts))) continue;
+        const g = new THREE.PlaneGeometry(0.12, 5.0);
+        g.rotateX(-Math.PI / 2);
+        g.translate(x, 0.07, z + 2.4);
+        stripes.push(g);
+        if ((Math.floor(x) + pi) % 3 !== 0) addCar(x + 1.2, z + 2.2, 0, ((Math.floor(x + z) + pi) % 7) === 0);
+        const stop = new THREE.BoxGeometry(1.5, 0.16, 0.22);
+        stop.translate(x + 1.2, 0.12, z + 4.6);
+        stripes.push(stop);
+      }
+    }
+    if (stripes.length) city.add(new THREE.Mesh(mergeAttr(stripes), stripeMat));
+    const cx = (minX + maxX) / 2, cz = (minZ + maxZ) / 2;
+    if (!insideBuilding(cx, cz)) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 6.2, 6), stdMat(0x3a3c40, { metalness: 0.4, roughness: 0.5 }));
+      pole.position.set(cx, 3.1, cz); city.add(pole);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.16, 0.28), stdMat(0x2a2c30, { metalness: 0.3, roughness: 0.45 }));
+      head.position.set(cx, 6.2, cz); city.add(head);
+    }
+  });
+
+  // fences
+  const fenceParts = [];
+  (areas.fence || []).forEach(pts => {
+    for (let i = 0; i + 3 < pts.length; i += 2) {
+      const ax = pts[i], az = pts[i + 1], bx = pts[i + 2], bz = pts[i + 3];
+      const L = Math.hypot(bx - ax, bz - az);
+      if (L < 1) continue;
+      const g = new THREE.BoxGeometry(0.06, 1.6, L);
+      g.rotateY(Math.atan2(bx - ax, bz - az));
+      g.translate((ax + bx) / 2, 0.85, (az + bz) / 2);
+      fenceParts.push(g);
+    }
+  });
+  if (fenceParts.length) city.add(new THREE.Mesh(mergeAttr(fenceParts), stdMat(0x6a6e68, { metalness: 0.35, roughness: 0.7, transparent: true, opacity: 0.85 })));
+
+  // fill unclassified open ground with dirt/gravel patches so large flats are not blank
+  const fill = [];
+  const step = envLow ? 28 : 22;
+  for (let x = WORLD.minX + 20; x < WORLD.maxX - 10; x += step) {
+    for (let z = WORLD.minZ + 20; z < WORLD.maxZ - 10; z += step) {
+      if (x < RIVER_X + 18) continue;
+      if (insideBuilding(x, z) || nearRoad(x, z, 3)) continue;
+      let covered = false;
+      const groups = [].concat(areas.parking || [], areas.park || [], areas.vacant || []);
+      for (let i = 0; i < groups.length; i++) if (pip(x, z, flatPairs(groups[i]))) { covered = true; break; }
+      if (covered) continue;
+      const w = 10 + (Math.abs(Math.floor(x + z)) % 8);
+      const g = new THREE.PlaneGeometry(w, w * 0.8);
+      g.rotateX(-Math.PI / 2);
+      g.rotateY(((x * 13 + z) % 10) * 0.2);
+      g.translate(x, 0.03, z);
+      fill.push(g);
+    }
+  }
+  // dirt fill patches read as pale squares on pavement, so skip them
+
+  // trees
+  const treeSpots = [];
+  (areas.trees || []).forEach(t => treeSpots.push(t));
+  (areas.park || []).forEach(pts => {
+    const c = polyCentroid(pts);
+    for (let i = 0; i < 5; i++) {
+      const x = c[0] + ((i * 7) % 9) - 4, z = c[1] + ((i * 5) % 8) - 3;
+      if (pip(x, z, flatPairs(pts)) && !insideBuilding(x, z)) treeSpots.push([x, z]);
+    }
+  });
+  // street trees along roads, offset to sidewalk
+  OSM_ROADS.forEach((r, ri) => {
+    if (r[0] === 'f' || r[0] === 'st') return;
+    const w = r[1] || 6;
+    for (let k = 2; k + 3 < r.length; k += 2) {
+      const ax = r[k], az = r[k + 1], bx = r[k + 2], bz = r[k + 3];
+      const L = Math.hypot(bx - ax, bz - az);
+      const dx = (bx - ax) / L, dz = (bz - az) / L;
+      const nx = -dz, nz = dx;
+      const spacing = envLow ? 22 : 16;
+      for (let d = 8; d < L - 6; d += spacing) {
+        const side = ((Math.floor(d) + ri) % 2) ? 1 : -1;
+        const x = ax + dx * d + nx * side * (w * 0.5 + 2.2);
+        const z = az + dz * d + nz * side * (w * 0.5 + 2.2);
+        if (!insideBuilding(x, z)) treeSpots.push([x, z, ((ri + Math.floor(d)) % 5) === 0 ? 1 : 0]);
+        if (!envLow && d % 18 < spacing) {
+          const cx = ax + dx * d + nx * side * (w * 0.5 + 0.2);
+          const cz = az + dz * d + nz * side * (w * 0.5 + 0.2);
+          addCar(cx, cz, Math.atan2(dx, dz), ((ri + Math.floor(d)) % 9) === 0);
+        } else if (envLow && Math.floor(d) % 28 < spacing) {
+          const cx = ax + dx * (d + 4) + nx * side * (w * 0.5 + 0.2);
+          const cz = az + dz * (d + 4) + nz * side * (w * 0.5 + 0.2);
+          addCar(cx, cz, Math.atan2(dx, dz), false);
+        }
+      }
+    }
+  });
+
+  const trunkGeo = new THREE.CylinderGeometry(0.12, 0.18, 2.6, 5);
+  trunkGeo.translate(0, 1.3, 0);
+  const crownGeo = new THREE.IcosahedronGeometry(1.5, 0);
+  crownGeo.translate(0, 3.3, 0);
+  const bareGeo = new THREE.CylinderGeometry(0.03, 0.07, 2.2, 4);
+  bareGeo.translate(0, 3.2, 0);
+  const trunks = new THREE.InstancedMesh(trunkGeo, stdMat(0x4a3a2c, { roughness: 0.95 }), treeSpots.length);
+  const crowns = new THREE.InstancedMesh(crownGeo, stdMat(0x2f4528, { roughness: 0.95 }), treeSpots.length);
+  const dummy = new THREE.Object3D();
+  treeSpots.forEach((t, i) => {
+    const s = 0.8 + (i % 5) * 0.08;
+    dummy.position.set(t[0], 0, t[1]);
+    dummy.rotation.set(0, i * 0.7, 0);
+    dummy.scale.set(s, s, s);
+    dummy.updateMatrix();
+    trunks.setMatrixAt(i, dummy.matrix);
+    if (t[2]) dummy.scale.set(0.35, s * 1.1, 0.35);
+    dummy.updateMatrix();
+    crowns.setMatrixAt(i, dummy.matrix);
+    const pit = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.06, 1.2), stdMat(0x3a342c));
+    pit.position.set(t[0], 0.08, t[1]);
+    if (!envLow || i % 2 === 0) city.add(pit);
+  });
+  city.add(trunks); city.add(crowns);
+
+  if (parked.length) {
+    const bodies = new THREE.InstancedMesh(carGeo, stdMat(0xffffff, { roughness: 0.55, metalness: 0.25 }), parked.length);
+    const cabins = new THREE.InstancedMesh(cabinGeo, stdMat(0x1a242c, { roughness: 0.25, metalness: 0.4 }), parked.length);
+    const col = new THREE.Color();
+    parked.forEach((c, i) => {
+      dummy.position.set(c[0], 0.55, c[1]);
+      dummy.rotation.set(0, c[2], c[4] % 11 === 0 ? 0.4 : 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      bodies.setMatrixAt(i, dummy.matrix);
+      col.set(c[3] ? 0x2a2420 : carColors[i % carColors.length]);
+      bodies.setColorAt(i, col);
+      dummy.position.y = 1.05;
+      dummy.updateMatrix();
+      cabins.setMatrixAt(i, dummy.matrix);
+    });
+    city.add(bodies); city.add(cabins);
+  }
+
+  // utility poles and sagging lines on side streets
+  const polePts = [];
+  OSM_ROADS.forEach((r, ri) => {
+    if (r[0] !== 's' && r[0] !== 'r') return;
+    const w = r[1] || 6;
+    for (let k = 2; k + 3 < r.length; k += 2) {
+      const ax = r[k], az = r[k + 1], bx = r[k + 2], bz = r[k + 3];
+      const L = Math.hypot(bx - ax, bz - az);
+      if (L < 18) continue;
+      const dx = (bx - ax) / L, dz = (bz - az) / L;
+      const nx = -dz, nz = dx;
+      for (let d = 10; d < L; d += envLow ? 36 : 28) {
+        const x = ax + dx * d + nx * (w * 0.5 + 1.4);
+        const z = az + dz * d + nz * (w * 0.5 + 1.4);
+        if (!insideBuilding(x, z)) polePts.push([x, z]);
+      }
+    }
+  });
+  const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.09, 0.13, 7.2, 5), stdMat(0x3a322c, { roughness: 0.9 }), Math.max(1, polePts.length));
+  polePts.forEach((p, i) => {
+    dummy.position.set(p[0], 3.6, p[1]); dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+    poles.setMatrixAt(i, dummy.matrix);
+  });
+  city.add(poles);
+  const wire = [];
+  for (let i = 1; i < polePts.length; i++) {
+    const a = polePts[i - 1], b = polePts[i];
+    if (Math.hypot(a[0] - b[0], a[1] - b[1]) > 48) continue;
+    const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
+    wire.push(a[0], 6.8, a[1], mx, 6.1, mz, mx, 6.1, mz, b[0], 6.8, b[1]);
+  }
+  if (wire.length) {
+    const wg = new THREE.BufferGeometry();
+    wg.setAttribute('position', new THREE.Float32BufferAttribute(wire, 3));
+    city.add(new THREE.LineSegments(wg, new THREE.LineBasicMaterial({ color: 0x1c1c1c })));
+  }
+
+  // street furniture clusters
+  const props = [];
+  function prop(geo, hex, x, y, z, ry) {
+    paintGeo(geo, hex);
+    geo.rotateY(ry || 0);
+    geo.translate(x, y, z);
+    props.push(geo);
+  }
+  let pi = 0;
+  OSM_ROADS.forEach(r => {
+    if (r[0] === 'f') return;
+    const w = r[1] || 6;
+    for (let k = 2; k + 3 < r.length; k += 2) {
+      const ax = r[k], az = r[k + 1], bx = r[k + 2], bz = r[k + 3];
+      const L = Math.hypot(bx - ax, bz - az);
+      const dx = (bx - ax) / (L || 1), dz = (bz - az) / (L || 1);
+      const nx = -dz, nz = dx;
+      for (let d = 12; d < L - 4; d += envLow ? 34 : 24) {
+        pi++;
+        const side = pi % 2 ? 1 : -1;
+        const x = ax + dx * d + nx * side * (w * 0.5 + 1.6);
+        const z = az + dz * d + nz * side * (w * 0.5 + 1.6);
+        if (insideBuilding(x, z)) continue;
+        const kind = pi % 6;
+        if (kind === 0) prop(new THREE.BoxGeometry(1.6, 0.45, 0.5), 0x4a3a2c, x, 0.4, z, Math.atan2(dx, dz));
+        else if (kind === 1) prop(new THREE.BoxGeometry(1.8, 1.3, 1.1), 0x3d4a3a, x, 0.7, z, 0.2);
+        else if (kind === 2) prop(new THREE.CylinderGeometry(0.16, 0.2, 0.7, 6), 0x7a2a24, x, 0.35, z, 0);
+        else if (kind === 3) prop(new THREE.BoxGeometry(0.45, 1.0, 0.4), 0x3a4a58, x, 0.5, z, 0);
+        else if (kind === 4) prop(new THREE.CylinderGeometry(0.12, 0.14, 0.8, 6), 0x5a5e58, x, 0.4, z, 0);
+        else prop(new THREE.BoxGeometry(1.1, 0.7, 1.1), 0x5a5348, x, 0.35, z, 0.4);
+      }
+    }
+  });
+  if (props.length) city.add(new THREE.Mesh(mergeAttr(props), stdMat(0xffffff, { vertexColors: true, roughness: 0.85 })));
+
+  // backdrop skyline
+  if (backdrop && backdrop.blocks) {
+    const bparts = [];
+    backdrop.blocks.forEach((b, i) => {
+      const pts = b.p;
+      let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
+      for (let k = 0; k < pts.length; k += 2) {
+        minX = Math.min(minX, pts[k]); maxX = Math.max(maxX, pts[k]);
+        minZ = Math.min(minZ, pts[k + 1]); maxZ = Math.max(maxZ, pts[k + 1]);
+      }
+      const w = Math.max(4, maxX - minX), d = Math.max(4, maxZ - minZ);
+      const h = Math.max(6, b.h || 12);
+      const g = new THREE.BoxGeometry(w, h, d);
+      paintGeo(g, i % 3 === 0 ? 0x6d675f : (i % 3 === 1 ? 0x5c5852 : 0x74685c));
+      g.translate((minX + maxX) / 2, h / 2, (minZ + maxZ) / 2);
+      bparts.push(g);
+    });
+    if (bparts.length) {
+      const bm = new THREE.Mesh(mergeAttr(bparts), new THREE.MeshLambertMaterial({ vertexColors: true }));
+      bm.userData.backdrop = true;
+      scene.add(bm);
+    }
+  }
+  // west river continuation and distant bridges
+  const river = new THREE.Mesh(new THREE.PlaneGeometry(900, 1800), stdMat(0x3d5560, { roughness: 0.25, metalness: 0.2 }));
+  river.rotation.x = -Math.PI / 2;
+  river.position.set(RIVER_X - 420, -0.4, 0);
+  scene.add(river);
+  const shore = new THREE.Mesh(new THREE.PlaneGeometry(280, 1600), stdMat(0x3e5234, { map: (PBR.grass && PBR.grass.color) || TEX.grass, roughness: 1 }));
+  shore.rotation.x = -Math.PI / 2;
+  shore.position.set(RIVER_X - 980, 0.2, 0);
+  scene.add(shore);
+  const treeLine = [];
+  for (let i = 0; i < 40; i++) {
+    const z = -700 + i * 36;
+    const g = new THREE.ConeGeometry(8 + (i % 4), 16 + (i % 5), 5);
+    paintGeo(g, 0x2c3c28);
+    g.translate(RIVER_X - 900 - (i % 3) * 12, 8, z);
+    treeLine.push(g);
+  }
+  scene.add(new THREE.Mesh(mergeAttr(treeLine), new THREE.MeshLambertMaterial({ vertexColors: true })));
+
+  function bridgeArch(x, z, span, height, yaw, color) {
+    const grp = new THREE.Group();
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(span, 1.6, 8), new THREE.MeshLambertMaterial({ color }));
+    deck.position.y = 16; grp.add(deck);
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(span * 0.28, 1.3, 5, 16, Math.PI), new THREE.MeshLambertMaterial({ color }));
+    arch.position.y = 16; grp.add(arch);
+    grp.position.set(x, 0, z);
+    grp.rotation.y = yaw;
+    scene.add(grp);
+  }
+  // NW Hernando de Soto / Memphis-Arkansas Memorial Bridge, SW Harahan / Frisco / I-55
+  bridgeArch(RIVER_X - 520, -620, 280, 70, 0.15, 0x8a9096);
+  bridgeArch(RIVER_X - 480, 720, 300, 60, -0.2, 0x6e675c);
+  bridgeArch(RIVER_X - 560, 860, 260, 50, -0.1, 0x5c5852);
+}
+async function loadEnvironment() {
+  try {
+    const [areas, backdrop] = await Promise.all([
+      fetch('map-data/areas.json').then(r => r.json()),
+      fetch('map-data/backdrop.json').then(r => r.json())
+    ]);
+    buildEnvironment(areas, backdrop);
+  } catch (e) { console.warn('environment', e); }
+}
+loadEnvironment();
 
 </script>
 </body>

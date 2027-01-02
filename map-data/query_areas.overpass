@@ -1,0 +1,14 @@
+[out:json][timeout:120];
+(
+  way["amenity"="parking"](35.1378,-90.0632,35.1450,-90.0510);
+  relation["amenity"="parking"](35.1378,-90.0632,35.1450,-90.0510);
+  way["leisure"](35.1378,-90.0632,35.1450,-90.0510);
+  way["landuse"](35.1378,-90.0632,35.1450,-90.0510);
+  relation["landuse"](35.1378,-90.0632,35.1450,-90.0510);
+  way["natural"](35.1378,-90.0632,35.1450,-90.0510);
+  node["natural"="tree"](35.1378,-90.0632,35.1450,-90.0510);
+  way["barrier"](35.1378,-90.0632,35.1450,-90.0510);
+  node["amenity"~"bench|waste_basket|bicycle_parking"](35.1378,-90.0632,35.1450,-90.0510);
+  node["highway"~"street_lamp|traffic_signals|bus_stop"](35.1378,-90.0632,35.1450,-90.0510);
+);
+out body geom;

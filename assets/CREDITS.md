@@ -29,3 +29,15 @@ Each set uses Color, NormalGL, and Roughness. License: https://docs.ambientcg.co
 ## Vendored loaders
 
 - `assets/vendor/GLTFLoader.js` and `assets/vendor/SkeletonUtils.js` from three.js r128 examples, MIT license. https://github.com/mrdoob/three.js
+
+## Grass (ambientCG, CC0)
+
+| In-game set | Source | URL |
+|---|---|---|
+| grass | ambientCG Grass001 | https://ambientcg.com/view?id=Grass001 |
+
+## Map data
+
+Parking, parks, fences, trees, and the wider backdrop buildings and bridges are from OpenStreetMap via Overpass, saved in `map-data/areas.json` and `map-data/backdrop.json`. © OpenStreetMap contributors, ODbL.
+
+Trees, cars, poles, and street furniture in this pass are procedural geometry, not third-party model packs.
