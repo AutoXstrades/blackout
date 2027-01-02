@@ -105,7 +105,8 @@
       <div><b>Desktop</b><br>WASD move · Drag or click to look<br>Hold right mouse or C: free-look orbit<br>Shift sprint · E interact · L flashlight<br>F / J / left click: attack · Q switch weapon<br>T debug: speed up time</div>
       <div><b>Mobile</b><br>Left stick move · Drag right side to look<br>Two-finger drag or LOOK: free-look<br>USE · ATTACK · LIGHT · RUN · WPN buttons<br>Tap near an item, door, or person to interact</div>
     </div>
-    <button class="go" id="btnStart">START</button>
+    <button class="go" id="btnContinue" style="display:none">CONTINUE</button>
+    <button class="go" id="btnStart">NEW GAME</button>
     <div class="attr">Map data © OpenStreetMap contributors</div>
   </div>
 </div>
@@ -122,7 +123,7 @@ const OSM_ROADS=[["s",4.5,555.3,-348.5,525.4,-255.6],["s",10.9,505.3,-386.4,482.
 if (typeof THREE === 'undefined') { document.getElementById('err').textContent = 'Could not load Three.js from the CDN. Check your internet connection.'; throw new Error('THREE missing'); }
 
 // ------------------------------------------------------------ constants
-const REAL_SECONDS_PER_GAME_HOUR = 1200; // ~20 real minutes per in-game hour
+const REAL_SECONDS_PER_GAME_HOUR = 60; // 1 real minute per in-game hour (~24 real minutes per day)
 const DEBUG_TIME_SCALES = [1, 30, 120, 600];
 const WIN_DAY = 8;
 const NIGHT_START = 20, NIGHT_END = 6;
@@ -1051,6 +1052,8 @@ const INTERIORS = {
     floor: 0x4a3c30, wall: 0x5e564c, unlock: 'radio' },
   church: { name: 'Church of God in Christ Bookstore — basement', building: 'w478478772', door: { x: 52.4, z: 355.4 }, tier: 'guarded', w: 22, d: 16,
     floor: 0x3e3a36, wall: 0x585048, unlock: 'stash' },
+  hideout: { name: 'Gayoso House Apartments — hideout', building: 'w344533404', door: { x: 186.7, z: -13.0 }, tier: 'home', w: 22, d: 16,
+    floor: 0x3a322c, wall: 0x5a4e44, unlock: null },
   warehouse: { name: 'Old Dominick\'s Distillery — gang territory', building: 'w779653608', door: { x: -89.9, z: 339.2 }, tier: 'boss', w: 36, d: 28,
     floor: 0x3a3834, wall: 0x4e4640, unlock: 'churchCleared' },
 };
@@ -1189,7 +1192,69 @@ function addLoot(type, x, z, where) {
   while (cityPolys.some(p => hitsPoly(px, pz, 0.8, p)) && n < 40) { px = x + rr(-6, 6); pz = z + rr(-6, 6); n++; }
   addLoot(t, px, pz, 'city');
 });
+
 Object.keys(INTERIORS).forEach(id => interiorGroups[id].lootDefs.forEach(([t, x, z]) => addLoot(t, x, z, id)));
+
+// ------------------------------------------------------------ hideout: Gayoso House Apartments
+const hideoutProps = [];
+let odessaHideout = null;
+(function buildHideout() {
+  const ig = interiorGroups.hideout;
+  const g = ig.group;
+  const boxes = interiorColliders.hideout.boxes;
+  const add = (w, h, d, color, x, y, z, collide) => {
+    const m = box(w, h, d, mat(color), x, y, z, g);
+    if (collide) boxes.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
+    return m;
+  };
+  // bedroom divider (west) and kitchen divider (east), openings toward the hall
+  add(0.25, 3.2, 7.2, 0x6a5a4c, -2.4, 1.6, -4.2, true);
+  add(0.25, 3.2, 7.2, 0x6a5a4c, 2.6, 1.6, -4.2, true);
+  // bedroom: bed
+  add(2.2, 0.45, 3.4, 0x5a4030, -7.2, 0.28, -4.6, true);
+  add(2.0, 0.22, 3.1, 0x8a6a58, -7.2, 0.58, -4.5, false);
+  add(1.6, 0.18, 0.55, 0xd8d0c4, -7.2, 0.74, -5.8, false);
+  add(0.7, 0.7, 0.55, 0x4a382c, -4.6, 0.35, -6.4, true);
+  // stash box
+  add(1.3, 0.9, 0.8, 0x6a4a28, -8.6, 0.45, 0.6, true);
+  add(1.35, 0.08, 0.85, 0xc8a050, -8.6, 0.94, 0.6, false);
+  // kitchen cabinets, fridge, counter
+  add(4.6, 1.1, 0.7, 0x6e5a42, 7.2, 0.55, -6.6, true);
+  add(4.6, 0.9, 0.45, 0x7a664c, 7.2, 2.3, -7.4, false);
+  add(1.1, 2.2, 1.0, 0xb8c0c4, 9.6, 1.1, -4.6, true);
+  add(0.08, 0.7, 0.08, 0x303438, 9.1, 1.3, -4.1, false);
+  // dark stairwell toward the street door
+  add(3.2, 0.08, 4.2, 0x1a1816, 0, 0.02, 5.4, false);
+  for (let i = 0; i < 5; i++) add(2.4, 0.16, 0.42, 0x2a2622, 0, 0.08 + i * 0.12, 4.2 + i * 0.45, false);
+  add(0.12, 1.0, 3.6, 0x3a342e, -1.5, 0.5, 5.2, false);
+  add(0.12, 1.0, 3.6, 0x3a342e, 1.5, 0.5, 5.2, false);
+  const lamp = new THREE.PointLight(0xffc080, 0.55, 10, 1.4);
+  lamp.position.set(-6.5, 2.4, -3.5); g.add(lamp);
+  const kl = new THREE.PointLight(0xffd0a0, 0.45, 9, 1.4);
+  kl.position.set(7, 2.3, -4.5); g.add(kl);
+
+  const world = (x, z) => ({ x: ig.ox + x, z: ig.oz + z });
+  const bed = world(-7.2, -3.2);
+  const stash = world(-8.6, 0.6);
+  const dead = world(-4.6, -6.4);
+  hideoutProps.push({ kind: 'bed', x: bed.x, z: bed.z, label: 'Sleep' });
+  hideoutProps.push({ kind: 'stashbox', x: stash.x, z: stash.z, label: 'Stash box' });
+  hideoutProps.push({ kind: 'deadflash', x: dead.x, z: dead.z, label: 'Flashlight' });
+  const df = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.42, 8), mat(0x2a2a28));
+  df.rotation.z = Math.PI / 2; df.position.set(-4.6, 0.78, -6.4); g.add(df);
+
+  addLoot('food', 6.2, -6.4, 'hideout');
+  addLoot('water', 7.6, -6.4, 'hideout');
+  addLoot('flashlight', 0.2, -5.6, 'convenience');
+
+  // Odessa, the neighbor down the hall
+  const od = makePerson(0x8a4a72, 0x3a3040);
+  od.position.set(0.2, 0, 3.2);
+  od.visible = false;
+  g.add(od);
+  odessaHideout = od;
+})();
+
 
 // ------------------------------------------------------------ story NPCs
 const NPC_DEFS = [
@@ -1227,6 +1292,12 @@ function placeNpcNearDoor(id, doorId, dx, dz) {
 }
 
 const OBJECTIVES = {
+  wake: 'You woke up in the hideout. The power is out. Move with WASD or the left stick.',
+  kitchen: 'Check the kitchen. Take food and water, then eat and drink.',
+  deadflash: 'Find your flashlight. It might be dead.',
+  odessa: 'Someone is knocking. Talk to Miss Odessa.',
+  store: 'Go to Blues City General Store. Food, water, and a working flashlight. Be home before dark.',
+  home: 'Head back to the hideout at Gayoso House Apartments and sleep.',
   flash: 'Find a working flashlight on Beale. Miss Odessa is nearby.',
   stores: 'Scavenge Blues City General Store and A. Schwab on Beale. Find the working radio.',
   apartment: 'Dre says the med stash is in 266 Lofts on South Front Street. It\'s guarded.',
@@ -1487,13 +1558,25 @@ function nearestInteractable() {
     const ig = interiorGroups[state.where];
     const d = dist2(ig.ox + ig.exit.x, ig.oz + ig.exit.z, px, pz);
     if (d < 3.0) best = { kind: 'exit' };
+    if (state.where === 'hideout') {
+      hideoutProps.forEach(hp => {
+        if (hp.kind === 'deadflash' && state.flags.foundDeadFlash) return;
+        const dd = dist2(hp.x, hp.z, px, pz);
+        if (dd < 2.6 && (!best || dd < bd + 0.2)) { bd = dd; best = { kind: hp.kind, ref: hp }; }
+      });
+      if (odessaHideout && odessaHideout.visible) {
+        const ig2 = interiorGroups.hideout;
+        const dd = dist2(ig2.ox + odessaHideout.position.x, ig2.oz + odessaHideout.position.z, px, pz);
+        if (dd < 3.0) best = { kind: 'odessa' };
+      }
+    }
   }
   return best;
 }
 function useSupplies() {
   if (state.inv.meds > 0 && state.health < 70) { state.inv.meds--; state.health = Math.min(100, state.health + 35); toast('Used a med pack. +35 health'); Audio.pickup(); return true; }
-  if (state.inv.food > 0 && state.hunger < 50) { state.inv.food--; state.hunger = Math.min(100, state.hunger + 30); toast('Ate canned food.'); Audio.pickup(); return true; }
-  if (state.inv.water > 0 && state.thirst < 50) { state.inv.water--; state.thirst = Math.min(100, state.thirst + 35); toast('Drank water.'); Audio.pickup(); return true; }
+  if (state.inv.food > 0 && state.hunger < 92) { state.inv.food--; state.hunger = Math.min(100, state.hunger + 30); state.flags.ate = true; toast('Ate canned food. Hunger is back up.'); Audio.pickup(); return true; }
+  if (state.inv.water > 0 && state.thirst < 92) { state.inv.water--; state.thirst = Math.min(100, state.thirst + 35); state.flags.drank = true; toast('Drank water. Thirst is back up.'); Audio.pickup(); return true; }
   return false;
 }
 function interact() {
@@ -1505,18 +1588,22 @@ function interact() {
   if (it.kind === 'npc') return talkTo(it.ref);
   if (it.kind === 'door') return enterInterior(it.ref);
   if (it.kind === 'exit') return exitInterior();
+  if (it.kind === 'bed') return sleepInBed();
+  if (it.kind === 'stashbox') return useStashBox();
+  if (it.kind === 'deadflash') return takeDeadFlash();
+  if (it.kind === 'odessa') return talkOdessaHideout();
   if (it.kind === 'boats') return winBoats();
 }
 function unlock(id, why) { if (!state.unlocked[id]) { state.unlocked[id] = true; toast(why, 4); } }
 function takeLoot(l) {
   l.taken = true; l.mesh.visible = false; Audio.pickup();
   const t = l.type;
-  if (t === 'food') { state.inv.food++; toast('Picked up canned food.'); }
-  else if (t === 'water') { state.inv.water++; toast('Picked up bottled water.'); }
+  if (t === 'food') { state.inv.food++; toast('Picked up canned food.'); if (state.where === 'hideout') state.flags.gotKitchenFood = true; }
+  else if (t === 'water') { state.inv.water++; toast('Picked up bottled water.'); if (state.where === 'hideout') state.flags.gotKitchenWater = true; }
   else if (t === 'meds') { state.inv.meds++; toast('Picked up a med pack.'); }
   else if (t === 'battery') { state.inv.battery++; if (state.hasFlashlight) { state.battery = Math.min(100, state.battery + 50); state.inv.battery--; toast('Swapped in fresh batteries.'); } else toast('Picked up batteries.'); }
   else if (t === 'ammo') { state.inv.ammo += 8; toast('Picked up pistol ammo (+8).'); }
-  else if (t === 'flashlight') { state.hasFlashlight = true; state.battery = Math.min(100, 60 + state.inv.battery * 40); state.inv.battery = 0; toast('Found a working flashlight. L toggles it.', 4); if (state.obj === 'flash') setObjective('stores'); }
+  else if (t === 'flashlight') { state.hasFlashlight = true; state.battery = Math.min(100, 60 + state.inv.battery * 40); state.inv.battery = 0; toast('Found a working flashlight. L toggles it.', 4); if (state.day === 1) { state.flags.day1Ready = true; setObjective('home'); } else if (state.obj === 'flash') setObjective('stores'); }
   else if (['pipe', 'bat', 'pistol'].includes(t)) {
     if (!state.weapons.includes(t)) state.weapons.push(t);
     if (t === 'pistol') state.inv.ammo += 6;
@@ -1569,6 +1656,9 @@ function fadeTo(fn) {
 function setInteriorVisible(id, v) { interiorGroups[id].group.visible = v; }
 function enterInterior(id) {
   const def = INTERIORS[id];
+  if (state.day < 2 && id !== 'convenience' && id !== 'hideout') {
+    toast('Not today. Odessa said get what you can and be home before dark.', 3.5); return;
+  }
   if (def.unlock && !state.unlocked[id]) {
     const why = { apartment: 'Locked. Find the working radio first — someone will know who\'s inside.', church: 'Boarded up. Find the med kit stash first.', warehouse: 'Chained shut. The keys are somewhere in the church basement.' }[id];
     toast(why, 3.5); return;
@@ -1857,26 +1947,133 @@ function updateCamera(dt) {
 }
 
 // ------------------------------------------------------------ reset
+
+const SAVE_KEY = 'blackout-save-v1';
+function placeInHideout() {
+  Object.keys(INTERIORS).forEach(id => setInteriorVisible(id, false));
+  city.visible = false;
+  state.where = 'hideout';
+  setInteriorVisible('hideout', true);
+  const ig = interiorGroups.hideout;
+  player.position.set(ig.ox - 4.6, 0, ig.oz - 2.2);
+  player.rotation.y = Math.PI / 2;
+  camYaw = -Math.PI / 2; lookOffset = 0;
+  $('loc').textContent = INTERIORS.hideout.name;
+  snapCamera();
+}
+function saveGame() {
+  const data = {
+    day: state.day, hour: 6, health: state.health, hunger: state.hunger, thirst: state.thirst,
+    stamina: state.stamina, battery: state.battery, hasFlashlight: state.hasFlashlight, flashOn: false,
+    inv: state.inv, weapons: state.weapons, weapon: state.weapon, keys: state.keys, unlocked: state.unlocked,
+    cleared: state.cleared, bossDead: state.bossDead, obj: state.obj, flags: state.flags, stashBox: state.stashBox,
+    taken: lootItems.map(l => l.taken ? 1 : 0),
+  };
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch (e) {}
+}
+function hasSave() { try { return !!localStorage.getItem(SAVE_KEY); } catch (e) { return false; } }
+function refreshContinue() { const b = $('btnContinue'); if (b) b.style.display = hasSave() ? '' : 'none'; }
+function continueGame() {
+  let data = null;
+  try { data = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); } catch (e) {}
+  resetGame();
+  if (!data) return;
+  Object.assign(state, {
+    day: data.day, hour: 6, health: data.health, hunger: data.hunger, thirst: data.thirst,
+    stamina: data.stamina || 100, battery: data.battery, hasFlashlight: data.hasFlashlight, flashOn: false,
+    inv: data.inv, weapons: data.weapons, weapon: data.weapon, keys: data.keys, unlocked: data.unlocked,
+    cleared: data.cleared, bossDead: data.bossDead, obj: data.obj,
+    flags: Object.assign(state.flags, data.flags || {}), stashBox: data.stashBox || { food: 0, water: 0, meds: 0, battery: 0 },
+  });
+  if (data.taken) lootItems.forEach((l, i) => { if (data.taken[i]) { l.taken = true; l.mesh.visible = false; } });
+  placeInHideout();
+  setObjective(state.obj);
+  if (odessaHideout) odessaHideout.visible = !!state.flags.odessaHere && !state.flags.odessaTalked;
+  updateHeldWeapon();
+  toast('Day ' + state.day + ', 6:00 AM. Back in the hideout.', 3.5);
+}
+function takeDeadFlash() {
+  state.flags.foundDeadFlash = true;
+  toast('The flashlight is dead. No batteries.', 3);
+  if (state.flags.kitchenDone) knockOdessa();
+  else if (['wake', 'deadflash'].includes(state.obj)) setObjective('kitchen');
+}
+function knockOdessa() {
+  if (state.flags.odessaKnocked) return;
+  state.flags.odessaKnocked = true;
+  state.flags.odessaHere = true;
+  if (odessaHideout) odessaHideout.visible = true;
+  setObjective('odessa');
+  toast('Knock, knock. "Baby? You up?" Miss Odessa is in the hall.', 4);
+}
+function talkOdessaHideout() {
+  state.flags.odessaTalked = true;
+  state.flags.odessaHere = false;
+  setObjective('store');
+  showDialogue('Miss Odessa', [
+    'Baby, the lights ain\'t coming back on. Not tonight.',
+    'Baby, it ain\'t coming back on tonight. Get what you can and be home \'fore dark.',
+    'Blues City General Store, down on Beale. Food, water, and see if they got a working flashlight. Then you come on home.',
+  ]);
+}
+function useStashBox() {
+  const box = state.stashBox;
+  const carrying = state.inv.food + state.inv.water + state.inv.meds + state.inv.battery;
+  if (carrying > 0) {
+    ['food', 'water', 'meds', 'battery'].forEach(k => { box[k] = (box[k] || 0) + state.inv[k]; state.inv[k] = 0; });
+    toast('Stashed supplies. Food ' + box.food + ', water ' + box.water + ', meds ' + box.meds + '.', 3);
+  } else {
+    ['food', 'water', 'meds', 'battery'].forEach(k => { state.inv[k] += box[k] || 0; box[k] = 0; });
+    toast('Took supplies back out of the stash.', 3);
+  }
+}
+function canSleep() {
+  if (state.hour >= 18 || state.hour < 6) return true;
+  if (state.flags.day1Ready) return true;
+  return false;
+}
+function sleepInBed() {
+  if (!canSleep()) { toast('Too early to sleep. Finish what you need to do, or wait until dark.', 3); return; }
+  fadeTo(() => {
+    state.day++;
+    state.hour = 6;
+    state.flashOn = false;
+    if (state.day >= WIN_DAY) { saveGame(); return win('days'); }
+    placeInHideout();
+    if (state.day >= 2 && ['store', 'home', 'wake', 'kitchen', 'deadflash', 'odessa'].includes(state.obj)) setObjective('stores');
+    saveGame();
+    toast('You slept. Day ' + state.day + ', 6:00 AM. Saved.', 3.5);
+  });
+}
+
 function resetGame() {
   Object.assign(state, { mode: 'play', day: 1, hour: 7, timeScaleIdx: 0, health: 100, hunger: 85, thirst: 80, stamina: 100, battery: 0,
     hasFlashlight: false, flashOn: false, inv: { food: 1, water: 1, meds: 0, battery: 0, ammo: 0 }, weapons: ['fists'], weapon: 'fists',
     keys: { radio: false, stash: false, churchKey: false }, unlocked: { apartment: false, church: false, warehouse: false },
     cleared: { apartment: false, church: false, warehouse: false }, bossDead: false, reachedBoats: false, obj: 'flash', where: 'city',
-    night: false, nightCount: 0, elapsed: 0, kills: 0 });
+    night: false, nightCount: 0, elapsed: 0, kills: 0,
+    flags: { moved: false, kitchenDone: false, foundDeadFlash: false, odessaKnocked: false, odessaHere: false, odessaTalked: false, day1Ready: false, warnedDark: false, ate: false, drank: false },
+    stashBox: { food: 0, water: 0, meds: 0, battery: 0 } });
   Object.keys(INTERIORS).forEach(id => setInteriorVisible(id, false));
   city.visible = true;
   clearInteriorEnemies(); clearThreats(); lastNightState = false;
   player.position.set(SPAWN.x, 0, SPAWN.z); player.rotation.y = 0;
   camYaw = 0.3; camPitch = 0.32; lookOffset = 0;
+  state.hour = 6;
+  state.hunger = 55; state.thirst = 50;
+  if (odessaHideout) odessaHideout.visible = false;
+  placeInHideout();
   lootItems.forEach(l => { l.taken = false; l.mesh.visible = true; });
   npcs.forEach(n => { n.active = n.trigger === 'start'; n.mesh.visible = n.active; n.mesh.position.set(n.x, 0, n.z); });
   updateHeldWeapon();
   dialogue.open = false; dialogue.queue = []; $('dialogue').style.display = 'none';
   $('start').classList.remove('show'); $('end').classList.remove('show'); $('loc').textContent = '';
-  setObjective('flash'); snapCamera();
-  toast('Day 1, 7:00 AM. Beale Street.', 3.5);
+  setObjective('wake'); snapCamera();
+  toast('Day 1, 6:00 AM. The power is out.', 3.5);
 }
 $('btnStart').addEventListener('click', () => { Audio.init(); resetGame(); });
+$('btnContinue').addEventListener('click', () => { Audio.init(); continueGame(); });
+refreshContinue();
 $('btnRestart').addEventListener('click', () => { Audio.init(); resetGame(); });
 
 // ------------------------------------------------------------ HUD
@@ -1913,12 +2110,36 @@ function lose(reason) {
   $('end').classList.add('show');
 }
 
+
+function tickDay1() {
+  if (state.mode !== 'play' || !state.flags) return;
+  if (state.where === 'hideout' && state.obj === 'wake') {
+    const ig = interiorGroups.hideout;
+    if (Math.hypot(player.position.x - (ig.ox - 4.6), player.position.z - (ig.oz - 2.2)) > 1.6) {
+      state.flags.moved = true;
+      setObjective('kitchen');
+      toast('The kitchen is through the hall. Check the cabinets.', 3.5);
+    }
+  }
+  if (state.where === 'hideout' && !state.flags.kitchenDone && state.flags.gotKitchenFood && state.flags.gotKitchenWater && (state.flags.ate || state.flags.drank)) {
+    state.flags.kitchenDone = true;
+    setObjective('deadflash');
+    toast('Hunger and thirst drop as the day goes on. Eat and drink what you find. USE eats or drinks if you are carrying some.', 5);
+  }
+  if (state.flags.kitchenDone && state.flags.foundDeadFlash && !state.flags.odessaKnocked) knockOdessa();
+  if (!state.flags.warnedDark && state.hour >= 18 && state.hour < 21 && state.day === 1) {
+    state.flags.warnedDark = true;
+    toast('It is getting dark. Be home before dark.', 4.5);
+  }
+}
+
 // ------------------------------------------------------------ main loop
 let walkPhase = 0, lastNightState = false, stepT = 0;
 function update(dt) {
   if (state.mode !== 'play') return;
   state.elapsed += dt;
   const paused = dialogue.open || transitioning;
+  tickDay1(dt);
   const ts = DEBUG_TIME_SCALES[state.timeScaleIdx];
   if (!paused) {
     state.hour += dt * ts / REAL_SECONDS_PER_GAME_HOUR;
@@ -2017,6 +2238,10 @@ function update(dt) {
       else if (it.kind === 'npc') pr.textContent = k + 'Talk to ' + it.ref.name;
       else if (it.kind === 'door') { const def = INTERIORS[it.ref]; const locked = def.unlock && !state.unlocked[it.ref]; pr.textContent = k + (locked ? 'Locked: ' : 'Enter ') + def.name; }
       else if (it.kind === 'exit') pr.textContent = k + 'Leave';
+      else if (it.kind === 'bed') pr.textContent = k + 'Sleep until morning';
+      else if (it.kind === 'stashbox') pr.textContent = k + 'Stash box';
+      else if (it.kind === 'deadflash') pr.textContent = k + 'Check the flashlight';
+      else if (it.kind === 'odessa') pr.textContent = k + 'Talk to Miss Odessa';
       else if (it.kind === 'boats') pr.textContent = k + 'Board the relief boat';
     } else pr.style.display = 'none';
   } else pr.style.display = 'none';
